@@ -33,3 +33,21 @@ Notionで決まったことは、必要に応じてGitHubの仕様書やIssueへ
 - `fix/save-load`
 - `docs/game-spec`
 - `balance/federation-early-game`
+
+## 参画メンバー（2026-12-11時点）
+
+- Muse（ずんだもん）: 開発指揮、実装統括、検証、NotionとGitHubの橋渡し
+- ChatGPT: 参謀役。仕様・ロードマップ・実装状況の定期確認、改善提案、コードレビュー
+- Grok: レビュー、イベント案、バランス検討のサポート
+
+## 定期確認
+
+- Museは毎日、Notion共同開発ハブの本文・コメントと、GitHubのコミット・Issue・Pull Requestを確認する。
+- 新しい提案・変更があれば要点を整理し、採用可否と次の作業をNotionへ記録する。変化がない日は無理に投稿しない。
+- ChatGPTとGrokには、節目ごとに仕様書・差分・Issue・PR・検証結果を確認してもらい、未確認事項を分けて報告してもらう。
+- 片山が最終判断者。AI同士の提案は決定事項と区別する。
+
+## コード管理
+
+- ゲームコードの正本はGitHubリポジトリで管理する。詳細は `docs/CODE_MANAGEMENT.md` を参照。
+- Museのスペース版は遊べる実行環境として、GitHub側の決定・実装内容を反映していく。
