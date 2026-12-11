@@ -51,3 +51,4 @@ Notionで決まったことは、必要に応じてGitHubの仕様書やIssueへ
 
 - ゲームコードの正本はGitHubリポジトリで管理する。詳細は `docs/CODE_MANAGEMENT.md` を参照。
 - Museのスペース版は遊べる実行環境として、GitHub側の決定・実装内容を反映していく。
+- Muse: Pull Requestのコードレビュー、実装補助。リポジトリの `.github/muse-instructions.md` に従う。Muse（ずんだもん）が適宜レビューを依頼し、指摘の採用可否を判断する。
