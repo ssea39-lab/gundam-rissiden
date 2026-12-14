@@ -45,6 +45,24 @@
 
 {id, name, role, desc, trust, affection, rivalry, alive, injured, hue, hair, lines[]}。恋愛成立時は `romance: true` が付く場合がある（任意フィールド）。
 
+## 検証仕様（2026-12-14 厳密化）
+
+v1 の意味（フィールドの定義）は変えず、検証だけを厳密化した。`validateSave` は必須キーの有無に加え、次を検証し、不正な場合は `parseState` が「セーブ形式エラー」を投げて読み込みを拒否する。
+
+- `monthIdx` は 0〜15 の整数、`ap` は 0〜3 の整数、`rankIdx` は 0〜7 の整数
+- `hp` / `injury` / `fatigue` / `morale` / `supply` / `favor` / `influence` / `history` は 0〜100 の数値、`warScore` は -100〜100、`money` は 0 以上、`merit` / `kills` / `sorties` は 0 以上の整数、`rng` は 0〜4294967295 の整数
+- `stats` の8項目は 0〜100 の数値
+- `unit` は name / kind が文字列、power / armor / speed が 0 以上の数値、condition が 0〜100
+- `career` は special / captain / politician の3キーが 0 以上の数値
+- `people` の各要素は id / name が空でない文字列、trust / affection / rivalry が 0〜100、alive が真偽値、lines が文字列1件以上の配列
+- `log` の各要素は date / text が文字列
+- `customPaint` / `missionDone` / `ntAwakened` は真偽値。`nt` は真偽値または数値（スペース版の数値形式も許容）。`loverId` は文字列または null、`endingTitle` は文字列または null、`lastResult` はオブジェクト（配列含む）または null
+- JSONとして読めない入力も「セーブ形式エラー」として拒否する
+
+検証の厳密化は「キーの有無」から「中身が使えること」への変更であり、形式の意味変更ではないため v は 1 のまま据え置く。スペース版 slot0 の実データ（nt 数値、people.hair 数値、lastResult 配列、endingTitle 空文字）はこの検証を通る。
+
+人生記録（`gundam-rissiden.records`）はセーブ形式とは別に扱う。配列でないJSONや timeline を欠く記録が混ざっていても描画を止めないよう、読み込み時に空配列へのフォールバックと項目の補正を行う（`normalizeRecords`）。
+
 ## 互換性方針
 
 - v1 の必須フィールドを欠くデータは読み込まない（`parseState` が例外を投げる）。
