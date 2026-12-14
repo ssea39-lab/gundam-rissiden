@@ -1,0 +1,548 @@
+'use strict';
+/* 宇宙世紀立志伝 試作版 再現実装
+純粋ロジック + ブラウザUI。外部素材なし。セーブ形式 v1 互換。 */
+
+const SAVE_VERSION = 1;
+const MONTHS = [
+'U.C.0078年10月','U.C.0078年11月','U.C.0078年12月',
+'U.C.0079年1月','U.C.0079年2月','U.C.0079年3月','U.C.0079年4月',
+'U.C.0079年5月','U.C.0079年6月','U.C.0079年7月','U.C.0079年8月',
+'U.C.0079年9月','U.C.0079年10月','U.C.0079年11月','U.C.0079年12月',
+'U.C.0080年1月'
+];
+const FINAL_MONTH = 15;
+const TACTICAL_MONTHS = [3, 7, 11, 15];
+const MAJOR_OPS = {
+3: { name: 'ルウム戦役', history: 8},
+7: { name: '地球降下作戦の余波', history: 5},
+11: { name: 'オデッサ攻防', history: 7},
+15: { name: '最終決戦', history: 12}
+};
+const RANKS = {
+fed: ['二等兵','一等兵','伍長','軍曹','少尉','中尉','大尉','少佐'],
+zeon: ['二等兵','一等兵','伍長','軍曹','少尉','中尉','大尉','少佐']
+};
+const RANK_MERIT = [0, 10, 25, 45, 70, 100, 140, 190];
+const ORIGINS = ['地球出身','宇宙コロニー出身','辺境コロニー出身','軍人家庭出身'];
+const MOTIVES = ['故郷を守りたい','出世したい','家族の仇を討ちたい','生きる場所がほしい'];
+const SPECIALTIES = ['操縦','射撃','格闘','指揮','整備','政治'];
+const COLORS = [
+{ name: '蒼', value: '#2b6cb0'}, { name: '紅', value: '#c53030'},
+{ name: '翠', value: '#2f855a'}, { name: '紫', value: '#6b46c1'},
+{ name: '金', value: '#b7791f'}, { name: '白', value: '#e2e8f0'}
+];
+const PEOPLE_TEMPLATES = {
+fed: [
+{ id:'f1', name:'ミナ・セラ', role:'整備班長', desc:'機体の癖を誰より知る整備の鬼。', hue:210, hair:'短い黒髪', lines:['無理な機動は整備泣かせだよ。','生きて帰れば、機体は直せる。']},
+{ id:'f2', name:'トーマ・リード', role:'小隊長', desc:'堅実な指揮で部下を帰すことにこだわる。', hue:30, hair:'茶髪', lines:['撤退も任務のうちだ。覚えておけ。','お前の判断を信じている。']},
+{ id:'f3', name:'ユキ・ハラ', role:'通信士', desc:'戦場の空気を読むのがうまい通信士。', hue:280, hair:'長い銀髪', lines:['通信が切れたら、まず落ち着いて。','あなたの声、聞こえてるよ。']},
+{ id:'f4', name:'カイ・ドラン', role:'ライバル候補', desc:'同年代のエース候補。負けず嫌い。', hue:0, hair:'赤毛', lines:['次は俺が先に落とす。','……悪くない腕だな。']}
+],
+zeon: [
+{ id:'z1', name:'リゼ・ヴァン', role:'整備士官', desc:'補給不足の中でも機体を飛ばし続ける。', hue:120, hair:'緑がかった髪', lines:['部品は有限だ。大事に使え。','その機体、まだ戦える。']},
+{ id:'z2', name:'オルグ・ゼイン', role:'中隊長', desc:'派閥の板挟みでも部下を守る指揮官。', hue:45, hair:'金髪', lines:['政治は戦場の外でも戦いだ。','生き残ることが勝利への一歩だ。']},
+{ id:'z3', name:'セラ・ミュラー', role:'パイロット仲間', desc:'明るいが戦闘では冷静な僚機。', hue:330, hair:'桃色の髪', lines:['編隊を崩さないでね。','帰ったら一緒に食事しよう。']},
+{ id:'z4', name:'ドム・ガルシア', role:'ライバル候補', desc:'派閥の後ろ盾を持つ野心家。', hue:260, hair:'黒髪', lines:['功績は奪い合うものだ。','貴様の名、覚えたぞ。']}
+]
+};
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v));}
+function monthLabel(idx) { return MONTHS[clamp(idx, 0, FINAL_MONTH)];}
+function nextRand(state) {
+state.rng = (Math.imul(state.rng >>> 0, 1664525) + 1013904223) >>> 0;
+return state.rng / 4294967296;
+}
+function randInt(state, lo, hi) { return lo + Math.floor(nextRand(state) * (hi - lo + 1));}
+function addLog(state, text, kind) {
+state.log.push({ date: monthLabel(state.monthIdx), text: String(text), kind: kind || 'info'});
+}
+function unitFor(faction, monthIdx, rankIdx) {
+if (faction === 'zeon') {
+if (monthIdx < 6) return { name:'量産型モビルスーツ', kind:'MS', power:55, armor:50, speed:55, condition:100};
+if (monthIdx < 12) return { name:'改良型モビルスーツ', kind:'MS', power:68, armor:60, speed:62, condition:100};
+return { name:'高機動モビルスーツ', kind:'MS', power:82, armor:70, speed:80, condition:100};
+}
+if (monthIdx < 5) return { name:'61式戦車（訓練仕様）', kind:'戦車', power:30, armor:40, speed:30, condition:100};
+if (monthIdx < 9) return { name:'戦闘機・支援車両混成', kind:'航空・車両', power:42, armor:38, speed:55, condition:100};
+if (monthIdx < 13) return { name:'量産型モビルスーツ（連邦）', kind:'MS', power:66, armor:62, speed:58, condition:100};
+return rankIdx >= 4
+? { name:'試作型モビルスーツ', kind:'MS', power:84, armor:74, speed:78, condition:100}
+: { name:'量産型モビルスーツ（改）', kind:'MS', power:74, armor:68, speed:64, condition:100};
+}
+function createPeople(faction) {
+return PEOPLE_TEMPLATES[faction].map(p => ({
+id:p.id, name:p.name, role:p.role, desc:p.desc, trust:10, affection:5, rivalry:5,
+alive:true, injured:false, hue:p.hue, hair:p.hair, lines:p.lines.slice()
+}));
+}
+function createState(opts) {
+opts = opts || {};
+const faction = opts.faction === 'zeon'? 'zeon': 'fed';
+const color = COLORS.find(c => c.value === opts.color) || COLORS[0];
+const stats = { pilot:20, shoot:20, melee:20, command:15, wit:15, politics:10, charm:15, mechanic:15};
+const specMap = { '操縦':'pilot','射撃':'shoot','格闘':'melee','指揮':'command','整備':'mechanic','政治':'politics'};
+const specialty = SPECIALTIES.includes(opts.specialty)? opts.specialty: '操縦';
+stats[specMap[specialty]] += 15;
+const state = {
+v: SAVE_VERSION,
+name: (opts.name && String(opts.name).trim()) || '名もなき兵士',
+faction,
+origin: ORIGINS.includes(opts.origin)? opts.origin: ORIGINS[0],
+motive: MOTIVES.includes(opts.motive)? opts.motive: MOTIVES[0],
+specialty,
+color: color.value, colorName: color.name, customPaint: false,
+monthIdx: 0, ap: 3, phase: 'daily',
+stats,
+hp: 100, injury: 0, fatigue: 0, morale: 60, money: 100,
+merit: 0, kills: 0, sorties: 0, rankIdx: 0,
+unit: unitFor(faction, 0, 0),
+assignment: faction === 'zeon'? 'モビルスーツ小隊': '地上部隊',
+supply: faction === 'zeon'? 55: 80,
+favor: 10, influence: 0, history: 0, warScore: 0,
+people: createPeople(faction),
+flags: {},
+log: [], medals: [], nt: false, ntAwakened: false,
+career: { special: 0, captain: 0, politician: 0},
+rng: (typeof opts.seed === 'number'? opts.seed: 123456789) >>> 0,
+lastResult: null, missionDone: false, loverId: null, endingTitle: null
+};
+addLog(state, state.name + 'は' + (faction === 'zeon'? 'ジオン軍': '地球連邦軍') + 'に入隊した。', 'life');
+return state;
+}
+function rankName(state) { return RANKS[state.faction][state.rankIdx];}
+function checkPromotion(state) {
+let promoted = false;
+while (state.rankIdx < RANK_MERIT.length - 1 && state.merit >= RANK_MERIT[state.rankIdx + 1]) {
+state.rankIdx += 1; promoted = true;
+addLog(state, rankName(state) + 'に昇進した。', 'promotion');
+if (state.rankIdx === 2) state.medals.push('功績章');
+if (state.rankIdx === 4) state.medals.push('殊勲章');
+}
+return promoted;
+}
+function paintUnlocked(state) { return state.merit >= 25 || state.rankIdx >= 2;}
+function findPerson(state, id) { return state.people.find(p => p.id === id) || null;}
+
+const DAILY_ACTIONS = [
+{ id:'training', name:'訓練', desc:'操縦・射撃・格闘を磨く'},
+{ id:'study', name:'勉強', desc:'戦術と知識を学ぶ'},
+{ id:'social', name:'交流', desc:'仲間と話す（相手を選ぶ）'},
+{ id:'romance', name:'恋愛', desc:'気になる相手と過ごす'},
+{ id:'maintenance', name:'整備', desc:'機体を整える'},
+{ id:'faction', name:'派閥工作', desc:'政治と人脈を動かす'},
+{ id:'rest', name:'休暇', desc:'疲労と傷を癒やす'},
+{ id:'career', name:'進路磨き', desc:'特殊部隊・艦長・政治家の適性を伸ばす'},
+{ id:'paint', name:'専用カラー塗装', desc:'パーソナルカラーの機体にする（功績25以上）'}
+];
+function dailyAction(state, actionId, targetId) {
+if (state.phase === 'ended' || state.phase === 'dead') return { ok:false, message:'人生は終わっている。'};
+if (state.phase!== 'daily') return { ok:false, message:'今は日常行動の時間ではない。'};
+if (state.ap <= 0) return { ok:false, message:'今月の行動回数は残っていない。出撃しよう。'};
+const action = DAILY_ACTIONS.find(a => a.id === actionId);
+if (!action) return { ok:false, message:'不明な行動。'};
+if (actionId === 'paint' &&!paintUnlocked(state)) return { ok:false, message:'まだ専用カラーを許されていない（功績25以上が必要）。'};
+if (actionId === 'paint' && state.customPaint) return { ok:false, message:'すでに専用カラー塗装済み。'};
+state.ap -= 1;
+let message = '';
+const person = targetId? findPerson(state, targetId): null;
+switch (actionId) {
+case 'training': {
+const gain = randInt(state, 2, 4);
+state.stats.pilot = clamp(state.stats.pilot + gain, 0, 100);
+state.stats.shoot = clamp(state.stats.shoot + randInt(state, 1, 3), 0, 100);
+state.stats.melee = clamp(state.stats.melee + randInt(state, 1, 3), 0, 100);
+state.fatigue = clamp(state.fatigue + 12, 0, 100);
+message = '訓練で操縦が' + gain + '上がった。';
+break;
+}
+case 'study': {
+state.stats.wit = clamp(state.stats.wit + randInt(state, 2, 4), 0, 100);
+state.stats.command = clamp(state.stats.command + randInt(state, 1, 3), 0, 100);
+state.career.captain += 1;
+message = '戦術を学び、判断力が磨かれた。';
+break;
+}
+case 'social': {
+const p = person || state.people[randInt(state, 0, state.people.length - 1)];
+if (p && p.alive) {
+p.trust = clamp(p.trust + randInt(state, 3, 6), 0, 100);
+p.affection = clamp(p.affection + randInt(state, 1, 4), 0, 100);
+state.stats.charm = clamp(state.stats.charm + 1, 0, 100);
+message = p.name + 'と話した。「' + p.lines[randInt(state, 0, p.lines.length - 1)] + '」';
+} else message = '話す相手がいなかった。';
+break;
+}
+case 'romance': {
+const p = person || state.people.slice().sort((a,b)=>b.affection-a.affection)[0];
+if (p && p.alive) {
+p.affection = clamp(p.affection + randInt(state, 4, 8), 0, 100);
+p.trust = clamp(p.trust + 2, 0, 100);
+if (p.affection >= 40 &&!state.loverId) {
+state.loverId = p.id; p.romance = true;
+addLog(state, p.name + 'と恋人になった。', 'life');
+message = p.name + 'と恋人になった。';
+} else message = p.name + 'と穏やかな時間を過ごした。';
+state.morale = clamp(state.morale + 8, 0, 100);
+} else message = '相手がいなかった。';
+break;
+}
+case 'maintenance': {
+state.stats.mechanic = clamp(state.stats.mechanic + randInt(state, 1, 3), 0, 100);
+state.unit.condition = clamp(state.unit.condition + 25, 0, 100);
+state.supply = clamp(state.supply - 3, 0, 100);
+message = '機体の整備が進み、状態が回復した。';
+break;
+}
+case 'faction': {
+state.stats.politics = clamp(state.stats.politics + randInt(state, 2, 4), 0, 100);
+state.favor = clamp(state.favor + randInt(state, 2, 5), 0, 100);
+state.influence = clamp(state.influence + randInt(state, 1, 4), 0, 100);
+state.career.politician += 1;
+if (state.faction === 'zeon') state.supply = clamp(state.supply - 2, 0, 100);
+message = '派閥との交渉で足場を固めた。';
+break;
+}
+case 'rest': {
+state.fatigue = clamp(state.fatigue - 30, 0, 100);
+state.injury = clamp(state.injury - 15, 0, 100);
+state.hp = clamp(state.hp + 15, 0, 100);
+state.morale = clamp(state.morale + 6, 0, 100);
+message = '休暇で心身を整えた。';
+break;
+}
+case 'career': {
+const focus = targetId === 'captain' || targetId === 'politician'? targetId: 'special';
+state.career[focus] += 2;
+if (focus === 'special') state.stats.pilot = clamp(state.stats.pilot + 2, 0, 100);
+if (focus === 'captain') state.stats.command = clamp(state.stats.command + 2, 0, 100);
+if (focus === 'politician') state.stats.politics = clamp(state.stats.politics + 2, 0, 100);
+message = ({special:'特殊部隊への適性',captain:'艦長への適性',politician:'政治家への適性'})[focus] + 'を磨いた。';
+break;
+}
+case 'paint': {
+state.customPaint = true;
+state.unit.name = state.unit.name + '（' + state.colorName + 'の専用機）';
+state.morale = clamp(state.morale + 10, 0, 100);
+addLog(state, '機体をパーソナルカラー（' + state.colorName + '）に塗装した。', 'life');
+message = '専用カラーの機体を受領した。';
+break;
+}
+}
+addLog(state, action.name + '：' + message, 'daily');
+return { ok:true, message};
+}
+function warReport(state) {
+const op = MAJOR_OPS[state.monthIdx];
+const base = state.faction === 'zeon'
+? (state.monthIdx < 6? 'ジオン軍はMSの優位で攻勢を続けているが、補給線は細い。': '連邦の物量が押し返し始め、戦線は苦しくなっている。')
+: (state.monthIdx < 6? '連邦軍はMSを持たず苦戦している。耐えることが任務だ。': '連邦の新型機が配備され、反攻の兆しが見える。');
+return (op? '' + op.name + 'が迫っている。': '') + base + ' 補給:' + state.supply + ' 戦況:' + state.warScore;
+}
+function combatPower(state) {
+const s = state.stats;
+const conditionFactor = 0.5 + state.unit.condition / 200;
+const fatiguePenalty = state.fatigue * 0.15;
+const paintBonus = state.customPaint? 5: 0;
+return (s.pilot * 0.4 + s.shoot * 0.3 + s.melee * 0.2 + s.command * 0.1 + state.unit.power * 0.5) * conditionFactor + paintBonus - fatiguePenalty;
+}
+function applyCombatResult(state, result) {
+state.sorties += 1;
+state.merit += result.merit;
+state.kills += result.kills;
+state.hp = clamp(state.hp - result.damage, 0, 100);
+state.unit.condition = clamp(state.unit.condition - result.unitDamage, 0, 100);
+state.fatigue = clamp(state.fatigue + 15, 0, 100);
+state.money += result.merit * 2;
+state.warScore = clamp(state.warScore + (result.victory? 4: -3), -100, 100);
+const op = MAJOR_OPS[state.monthIdx];
+if (op && result.victory) {
+state.history = clamp(state.history + op.history, 0, 100);
+addLog(state, op.name + 'で戦果を挙げ、歴史の流れがわずかに変わった（改変度+' + op.history + '）。', 'history');
+}
+if (result.damage >= 25) state.injury = clamp(state.injury + 20, 0, 100);
+state.missionDone = true;
+state.lastResult = result;
+state.phase = 'result';
+const promoted = checkPromotion(state);
+result.promoted = promoted;
+addLog(state, result.summary, 'combat');
+if (state.hp <= 0) {
+state.phase = 'dead';
+state.endingTitle = '戦死';
+addLog(state, state.name + 'は戦場で命を落とした。', 'life');
+}
+return result;
+}
+function resolveEncounter(state, choiceId) {
+if (state.phase === 'ended' || state.phase === 'dead') return { ok:false, message:'人生は終わっている。'};
+if (state.missionDone) return { ok:false, message:'今月の出撃は完了している。'};
+const power = combatPower(state);
+const enemy = 45 + state.monthIdx * 2 + randInt(state, -8, 8);
+let bonus = 0, risk = 0, label = '正面から交戦';
+if (choiceId === 'flank') { bonus = state.stats.wit * 0.2; risk = 5; label = '側面から奇襲';}
+if (choiceId === 'support') { bonus = state.stats.command * 0.25; risk = -5; label = '味方を援護';}
+if (choiceId === 'retreat') { bonus = -10; risk = -20; label = '撤退を判断';}
+const roll = nextRand(state) * 20 - 10;
+const score = power + bonus + roll - enemy;
+const victory = choiceId === 'retreat'? false: score >= 0;
+const kills = victory? randInt(state, 1, 3): (score > -15? randInt(state, 0, 1): 0);
+const merit = choiceId === 'retreat'? 2: (victory? 8 + kills * 3: 3);
+let damage = clamp(Math.round(20 - score * 0.4 + risk + randInt(state, -5, 8)), 0, 60);
+if (choiceId === 'retreat') damage = clamp(damage, 0, 12);
+const result = {
+victory, kills, merit, damage, unitDamage: clamp(damage + randInt(state, 0, 10), 0, 70),
+summary: label + '。' + (victory? '敵を退け、撃破' + kills + '。': (choiceId === 'retreat'? '被害を抑えて撤退した。': '苦戦し、戦線を離れた。')) + ' 被害' + damage + '。'
+};
+applyCombatResult(state, result);
+return { ok:true, result};
+}
+/* 戦術SLG */
+function createTactical(state) {
+const W = 8, H = 6;
+const units = [
+{ id:'player', side:'ally', x:1, y:3, hp:60, atk:18, move:2, range:2, name:state.name},
+{ id:'ally1', side:'ally', x:0, y:2, hp:45, atk:14, move:2, range:2, name:'僚機'},
+{ id:'e1', side:'enemy', x:6, y:2, hp:40, atk:13, move:2, range:2, name:'敵機A'},
+{ id:'e2', side:'enemy', x:7, y:3, hp:40, atk:13, move:2, range:2, name:'敵機B'},
+{ id:'e3', side:'enemy', x:6, y:4, hp:35, atk:12, move:2, range:1, name:'敵機C'}
+];
+return { w:W, h:H, units, turn:1, selected:'player', finished:false, victory:false, log:['戦術SLG開始。']};
+}
+function dist(a,b){ return Math.abs(a.x-b.x)+Math.abs(a.y-b.y);}
+function tacticalMove(battle, unitId, x, y) {
+const u = battle.units.find(v=>v.id===unitId);
+if (!u || u.hp<=0 || battle.finished) return {ok:false,message:'移動できない。'};
+if (x<0||y<0||x>=battle.w||y>=battle.h) return {ok:false,message:'盤外。'};
+if (battle.units.some(v=>v.hp>0 && v.x===x && v.y===y)) return {ok:false,message:'占有されている。'};
+if (dist(u,{x,y})>u.move) return {ok:false,message:'移動範囲外。'};
+u.x=x; u.y=y; battle.log.push(u.name+'が移動した。');
+return {ok:true};
+}
+function tacticalAttack(battle, attackerId, targetId) {
+const a=battle.units.find(v=>v.id===attackerId), t=battle.units.find(v=>v.id===targetId);
+if(!a||!t||a.hp<=0||t.hp<=0||battle.finished) return {ok:false,message:'攻撃できない。'};
+if(dist(a,t)>a.range) return {ok:false,message:'射程外。'};
+t.hp-=a.atk; battle.log.push(a.name+'の攻撃。'+t.name+' HP'+Math.max(0,t.hp));
+checkTacticalEnd(battle);
+return {ok:true};
+}
+function checkTacticalEnd(battle){
+const enemies=battle.units.filter(u=>u.side==='enemy'&&u.hp>0);
+const player=battle.units.find(u=>u.id==='player');
+if(enemies.length===0){battle.finished=true;battle.victory=true;}
+if(player&&player.hp<=0){battle.finished=true;battle.victory=false;}
+}
+function tacticalAuto(state, battle) {
+let guard=0;
+while(!battle.finished && guard<40){
+guard++;
+for(const u of battle.units.filter(v=>v.hp>0)){
+if(battle.finished) break;
+const foes=battle.units.filter(v=>v.hp>0&&v.side!==u.side).sort((a,b)=>dist(u,a)-dist(u,b));
+if(!foes.length) break;
+const target=foes[0];
+if(dist(u,target)>u.range){
+const nx=clamp(u.x+Math.sign(target.x-u.x),0,battle.w-1);
+const ny=clamp(u.y+Math.sign(target.y-u.y),0,battle.h-1);
+tacticalMove(battle,u.id,nx,ny);
+}
+if(dist(u,target)<=u.range) tacticalAttack(battle,u.id,target.id);
+}
+battle.turn++;
+}
+if(!battle.finished){ battle.finished=true; battle.victory=battle.units.filter(u=>u.side==='enemy'&&u.hp>0).length<=1;}
+return finishTactical(state,battle);
+}
+function finishTactical(state,battle){
+if(state.missionDone) return {ok:false,message:'出撃済み。'};
+const enemyDown=battle.units.filter(u=>u.side==='enemy'&&u.hp<=0).length;
+const player=battle.units.find(u=>u.id==='player');
+const damage=player?clamp(60-Math.max(0,player.hp),0,60):60;
+const result={ victory:battle.victory, kills:enemyDown, merit:battle.victory?12+enemyDown*3:4, damage, unitDamage:damage+5,
+summary:(MAJOR_OPS[state.monthIdx]?MAJOR_OPS[state.monthIdx].name:'大作戦')+'を戦術SLGで戦った。'+(battle.victory?'勝利。':'敗北。')+'撃破'+enemyDown+'。'};
+applyCombatResult(state,result);
+return {ok:true,result};
+}
+function chooseCareer(state, path) {
+if (!['special','captain','politician'].includes(path)) return {ok:false,message:'不明な進路。'};
+if (state.monthIdx < 10) return {ok:false,message:'進路分岐は終盤（10月目以降）に選ぶ。'};
+state.flags.careerPath = path;
+state.assignment = ({special:'特殊部隊',captain:'艦長候補',politician:'政治工作班'})[path];
+addLog(state, '進路を「'+state.assignment+'」に定めた。', 'life');
+return {ok:true,message:state.assignment+'への道を選んだ。'};
+}
+function determineEnding(state) {
+if (state.phase === 'dead') return '戦死';
+const path = state.flags.careerPath || Object.keys(state.career).sort((a,b)=>state.career[b]-state.career[a])[0];
+const base = ({special:'特殊部隊のエース',captain:'艦長への道',politician:'政界への一歩'})[path];
+const historyNote = state.history >= 25? '歴史を変えた者': (state.history >= 10? '歴史の証人': '無名の兵士');
+const loverNote = state.loverId? '、愛する人と共に': '';
+return historyNote + '：' + base + loverNote;
+}
+function makeRecord(state) {
+return {
+id: 'rec-' + state.name + '-' + state.monthIdx + '-' + state.sorties,
+name: state.name, faction: state.faction,
+endingTitle: state.endingTitle || determineEnding(state),
+date: monthLabel(state.monthIdx),
+rank: rankName(state), merit: state.merit, kills: state.kills, sorties: state.sorties,
+history: state.history, medals: state.medals.slice(),
+timeline: state.log.map(l=>({date:l.date,text:l.text,kind:l.kind}))
+};
+}
+function advanceMonth(state) {
+if (state.phase === 'dead') return {ok:false,message:'戦死したため人生は終了している。', record:makeRecord(state)};
+if (state.phase === 'ended') return {ok:false,message:'終戦済み。', record:makeRecord(state)};
+if (!state.missionDone) return {ok:false,message:'今月の出撃を終えてから月を進めよう。'};
+if (state.monthIdx >= FINAL_MONTH) {
+state.phase='ended'; state.endingTitle=determineEnding(state);
+addLog(state,'終戦を迎えた。'+state.endingTitle,'life');
+return {ok:true,ended:true,message:'終戦エピローグ',record:makeRecord(state)};
+}
+state.monthIdx+=1; state.ap=3; state.phase='daily'; state.missionDone=false; state.lastResult=null;
+state.supply=clamp(state.supply + (state.faction==='zeon'? randInt(state,-8,-2): randInt(state,0,6)),0,100);
+state.money+=20+state.rankIdx*10;
+state.fatigue=clamp(state.fatigue-10,0,100);
+const newUnit=unitFor(state.faction,state.monthIdx,state.rankIdx);
+if(newUnit.power>state.unit.power){
+const cond=state.unit.condition;
+state.unit=newUnit; state.unit.condition=cond;
+if(state.customPaint) state.unit.name+='（'+state.colorName+'の専用機）';
+addLog(state,'新型機「'+state.unit.name+'」を受領した。','life');
+}
+if(state.monthIdx===12 &&!state.ntAwakened && nextRand(state)<0.3){ state.nt=true; state.ntAwakened=true; addLog(state,'不思議な感覚が芽生えた（NT覚醒）。','life');}
+addLog(state, monthLabel(state.monthIdx)+'になった。'+warReport(state),'war');
+return {ok:true,message:monthLabel(state.monthIdx)};
+}
+function validateSave(obj) {
+const errors=[];
+if(!obj||typeof obj!=='object') return ['オブジェクトでない'];
+if(obj.v!==1) errors.push('vが1でない');
+const required=['name','faction','origin','motive','specialty','color','colorName','customPaint','monthIdx','ap','phase','stats','hp','injury','fatigue','morale','money','merit','kills','sorties','rankIdx','unit','assignment','supply','favor','influence','history','warScore','people','flags','log','medals','nt','ntAwakened','career','rng','lastResult','missionDone','loverId','endingTitle'];
+for(const k of required) if(!(k in obj)) errors.push(k+'が欠けている');
+if(obj.faction!=='fed'&&obj.faction!=='zeon') errors.push('factionが不正');
+if(typeof obj.monthIdx!=='number'||obj.monthIdx<0||obj.monthIdx>15) errors.push('monthIdxが不正');
+if(obj.stats){ for(const k of ['pilot','shoot','melee','command','wit','politics','charm','mechanic']) if(typeof obj.stats[k]!=='number') errors.push('stats.'+k+'が不正');}
+if(obj.unit){ for(const k of ['name','kind','power','armor','speed','condition']) if(!(k in obj.unit)) errors.push('unit.'+k+'が欠けている');}
+if(!Array.isArray(obj.people)) errors.push('peopleが配列でない');
+if(!Array.isArray(obj.log)) errors.push('logが配列でない');
+return errors;
+}
+function serializeState(state){ return JSON.stringify(state);}
+function parseState(json){
+const obj=typeof json==='string'?JSON.parse(json):json;
+const errors=validateSave(obj);
+if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
+return obj;
+}
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalAuto,finishTactical,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,nextRand};
+if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
+
+/* ===== ブラウザUI（Nodeでは実行しない） ===== */
+if (typeof document !== 'undefined') {
+  const SAVE_PREFIX = 'gundam-rissiden.save.';
+  const RECORDS_KEY = 'gundam-rissiden.records';
+  let state = null;
+  let battle = null;
+  let selectedUnit = 'player';
+  const $ = id => document.getElementById(id);
+  function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function saveToSlot(slot){ if(!state) return; localStorage.setItem(SAVE_PREFIX+slot, serializeState(state)); }
+  function loadFromSlot(slot){ const raw=localStorage.getItem(SAVE_PREFIX+slot); if(!raw) return null; try{ return parseState(raw);}catch(e){ alert(e.message); return null; } }
+  function listSaves(){ return [0,1,2,3].map(slot=>{ const raw=localStorage.getItem(SAVE_PREFIX+slot); if(!raw) return {slot,empty:true}; try{ const s=parseState(raw); return {slot,empty:false,name:s.name,faction:s.faction,date:monthLabel(s.monthIdx),rank:rankName(s)};}catch(e){ return {slot,empty:false,error:true}; } }); }
+  function listRecords(){ try{ return JSON.parse(localStorage.getItem(RECORDS_KEY)||'[]'); }catch(e){ return []; } }
+  function addRecord(rec){ const all=listRecords(); all.unshift(rec); localStorage.setItem(RECORDS_KEY, JSON.stringify(all.slice(0,50))); }
+  function deleteRecord(id){ localStorage.setItem(RECORDS_KEY, JSON.stringify(listRecords().filter(r=>r.id!==id))); }
+  function autosave(){ saveToSlot(0); }
+  function personAvatar(p){
+    return '<svg viewBox="0 0 60 60" class="avatar" aria-hidden="true"><rect width="60" height="60" rx="10" fill="hsl('+p.hue+',45%,82%)"/><circle cx="30" cy="24" r="11" fill="#f6d7b0"/><path d="M18 22 Q30 8 42 22 L42 16 Q30 6 18 16 Z" fill="hsl('+p.hue+',40%,35%)"/><path d="M14 60 Q30 38 46 60 Z" fill="hsl('+p.hue+',50%,45%)"/></svg>';
+  }
+  function renderSaves(el){
+    el.innerHTML=listSaves().map(s=> s.empty
+      ? '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：空</span></div>'
+      : '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：'+esc(s.name||'破損')+' / '+esc(s.date||'')+' / '+esc(s.rank||'')+'</span><button data-load="'+s.slot+'">読込</button>'+(s.slot>0?'<button data-del="'+s.slot+'">削除</button>':'')+'</div>').join('');
+    el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{ const s=loadFromSlot(Number(b.dataset.load)); if(s){ state=s; battle=null; showGame(); }});
+    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ localStorage.removeItem(SAVE_PREFIX+b.dataset.del); renderAll(); });
+  }
+  function renderRecords(el){
+    const recs=listRecords();
+    el.innerHTML=recs.length? recs.map(r=>'<div class="record"><strong>'+esc(r.name)+'</strong>（'+esc(r.faction==='zeon'?'ジオン':'連邦')+'）'+esc(r.endingTitle)+'<br>'+esc(r.date)+' / '+esc(r.rank)+' / 功績'+r.merit+' 撃破'+r.kills+' 出撃'+r.sorties+' 歴史改変'+r.history+'<details><summary>年表</summary>'+r.timeline.map(t=>'<div>'+esc(t.date)+'：'+esc(t.text)+'</div>').join('')+'</details><button data-delrec="'+esc(r.id)+'">記録を削除</button></div>').join('') : '<p>人生記録はまだない。</p>';
+    el.querySelectorAll('[data-delrec]').forEach(b=>b.onclick=()=>{ deleteRecord(b.dataset.delrec); renderAll(); });
+  }
+  function showTitle(){ $('title-screen').style.display='block'; $('game-screen').style.display='none'; renderSaves($('title-saves')); renderRecords($('title-records')); }
+  function showGame(){ $('title-screen').style.display='none'; $('game-screen').style.display='block'; renderAll(); }
+  function renderAll(){
+    if(!state){ showTitle(); return; }
+    $('status').innerHTML='<h2>'+esc(state.name)+'（'+esc(rankName(state))+'）</h2>'
+      +'<div class="grid2"><span>'+monthLabel(state.monthIdx)+'</span><span>陣営：'+(state.faction==='zeon'?'ジオン':'連邦')+'</span>'
+      +'<span>配属：'+esc(state.assignment)+'</span><span>行動残り：'+state.ap+'</span>'
+      +'<span>体力：'+state.hp+' 負傷：'+state.injury+' 疲労：'+state.fatigue+'</span><span>士気：'+state.morale+' 資金：'+state.money+'</span>'
+      +'<span>功績：'+state.merit+' 撃破：'+state.kills+' 出撃：'+state.sorties+'</span><span>歴史改変度：'+state.history+' 戦況：'+state.warScore+'</span>'
+      +'<span>機体：'+esc(state.unit.name)+' 状態'+state.unit.condition+'</span><span>補給：'+state.supply+' 好感：'+state.favor+' 影響力：'+state.influence+'</span></div>'
+      +'<div class="stats">'+Object.entries(state.stats).map(([k,v])=>'<span>'+k+':'+v+'</span>').join(' ')+'</div>'
+      +'<div>進路適性 特殊:'+state.career.special+' 艦長:'+state.career.captain+' 政治:'+state.career.politician+(state.flags.careerPath?' / 選択済:'+esc(state.assignment):'')+'</div>'
+      +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+'</div>';
+    $('war-report').textContent=warReport(state);
+    $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em></div></div>').join('');
+    $('person-select').innerHTML=state.people.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');
+    $('daily-actions').innerHTML=DAILY_ACTIONS.map(a=>'<button data-action="'+a.id+'" '+(state.phase!=='daily'||state.ap<=0?'disabled':'')+'>'+a.name+'<small>'+a.desc+'</small></button>').join('');
+    $('daily-actions').querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
+      let target=$('person-select').value;
+      if(b.dataset.action==='career') target=$('career-select').value;
+      const r=dailyAction(state,b.dataset.action,target);
+      $('message').textContent=r.message; autosave(); renderAll();
+    });
+    const isTactical=TACTICAL_MONTHS.includes(state.monthIdx);
+    $('mission').innerHTML= state.phase==='dead' ? '<p>戦死した。人生記録を確認しよう。</p>'
+      : state.phase==='ended' ? '<p>終戦。エピローグ：'+esc(state.endingTitle||'')+'</p>'
+      : state.missionDone ? '<p>今月の出撃完了：'+esc(state.lastResult?state.lastResult.summary:'')+'</p><button id="next-month">翌月へ進む</button>'
+      : isTactical ? '<p>今月は大作戦。戦術SLGで戦う。</p><button id="start-tactical">戦術SLG開始</button>'
+      : '<p>局面戦闘：方針を選んで出撃。</p><button data-choice="front">正面から交戦</button><button data-choice="flank">側面から奇襲</button><button data-choice="support">味方を援護</button><button data-choice="retreat">撤退を判断</button>';
+    $('mission').querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{ const r=resolveEncounter(state,b.dataset.choice); $('message').textContent=r.ok?r.result.summary:r.message; afterMission(); });
+    const nm=$('next-month'); if(nm) nm.onclick=()=>{ const r=advanceMonth(state); $('message').textContent=r.message; if(r.record) addRecord(r.record); autosave(); renderAll(); };
+    const st=$('start-tactical'); if(st) st.onclick=()=>{ battle=createTactical(state); selectedUnit='player'; renderBattle(); };
+    $('career-box').innerHTML= state.monthIdx>=10 && !state.flags.careerPath ? '<p>進路分岐：</p><button data-career="special">特殊部隊</button><button data-career="captain">艦長</button><button data-career="politician">政治家</button>' : '';
+    $('career-box').querySelectorAll('[data-career]').forEach(b=>b.onclick=()=>{ const r=chooseCareer(state,b.dataset.career); $('message').textContent=r.message; autosave(); renderAll(); });
+    $('log').innerHTML=state.log.slice(-40).reverse().map(l=>'<div>['+esc(l.date)+'] '+esc(l.text)+'</div>').join('');
+    renderSaves($('game-saves'));
+    renderRecords($('game-records'));
+    if(battle) renderBattle(); else $('battle').innerHTML='';
+  }
+  function afterMission(){
+    if(state.phase==='dead'){ addRecord(makeRecord(state)); }
+    autosave(); renderAll();
+  }
+  function renderBattle(){
+    if(!battle){ $('battle').innerHTML=''; return; }
+    let cells='';
+    for(let y=0;y<battle.h;y++) for(let x=0;x<battle.w;x++){
+      const u=battle.units.find(v=>v.hp>0&&v.x===x&&v.y===y);
+      cells+='<button class="cell '+(u?(u.side==='ally'?'ally':'enemy'):'')+(u&&u.id===selectedUnit?' sel':'')+'" data-x="'+x+'" data-y="'+y+'" data-unit="'+(u?u.id:'')+'">'+(u?esc(u.name.slice(0,2))+'<br>'+u.hp:'')+'</button>';
+    }
+    $('battle').innerHTML='<h3>戦術SLG（'+battle.w+'x'+battle.h+'）ターン'+battle.turn+'</h3><div class="board" style="grid-template-columns:repeat('+battle.w+',1fr)">'+cells+'</div>'
+      +'<p>自軍ユニットを選んで空きマスで移動、射程内の敵をクリックで攻撃。</p>'
+      +'<button id="auto-btn">オートで決着</button> <button id="finish-btn">現在の戦況で終了</button>'
+      +'<div class="battle-log">'+battle.log.slice(-12).map(esc).join('<br>')+'</div>';
+    $('battle').querySelectorAll('.cell').forEach(c=>c.onclick=()=>{
+      const uid=c.dataset.unit, x=Number(c.dataset.x), y=Number(c.dataset.y);
+      const u=battle.units.find(v=>v.id===uid);
+      if(u&&u.side==='ally'){ selectedUnit=uid; renderBattle(); return; }
+      if(u&&u.side==='enemy'){ const r=tacticalAttack(battle,selectedUnit,uid); $('message').textContent=r.ok?'攻撃した。':r.message; if(battle.finished){ const f=finishTactical(state,battle); $('message').textContent=f.ok?f.result.summary:f.message; battle=null; afterMission(); return; } renderBattle(); return; }
+      const r=tacticalMove(battle,selectedUnit,x,y); $('message').textContent=r.ok?'移動した。':r.message; renderBattle();
+    });
+    $('auto-btn').onclick=()=>{ const f=tacticalAuto(state,battle); $('message').textContent=f.ok?f.result.summary:f.message; battle=null; afterMission(); };
+    $('finish-btn').onclick=()=>{ battle.finished=true; battle.victory=battle.units.filter(u=>u.side==='enemy'&&u.hp>0).length<=1; const f=finishTactical(state,battle); $('message').textContent=f.ok?f.result.summary:f.message; battle=null; afterMission(); };
+  }
+  function fillSelect(id, values){ $(id).innerHTML=values.map(v=>'<option>'+esc(v)+'</option>').join(''); }
+  document.addEventListener('DOMContentLoaded',()=>{
+    fillSelect('origin',ORIGINS); fillSelect('motive',MOTIVES); fillSelect('specialty',SPECIALTIES);
+    $('color').innerHTML=COLORS.map(c=>'<option value="'+c.value+'">'+c.name+'</option>').join('');
+    $('new-game').onclick=()=>{
+      state=createState({ name:$('player-name').value, faction:$('faction').value, origin:$('origin').value, motive:$('motive').value, specialty:$('specialty').value, color:$('color').value, seed:Date.now()>>>0 });
+      battle=null; autosave(); showGame();
+    };
+    $('save-manual').onclick=()=>{ saveToSlot(Number($('slot-select').value)); renderAll(); $('message').textContent='手動セーブした。'; };
+    $('back-title').onclick=()=>{ autosave(); state=null; battle=null; showTitle(); };
+    showTitle();
+  });
+}
