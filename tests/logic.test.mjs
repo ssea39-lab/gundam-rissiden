@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const G = require('../src/game.js');
+let passed = 0;
+function test(name, fn){ fn(); passed++; console.log('ok -', name); }
+
+test('状態生成', () => {
+  const s = G.createState({ name:'テスト兵', faction:'zeon', seed:42 });
+  assert.equal(s.v, 1); assert.equal(s.faction, 'zeon'); assert.equal(s.monthIdx, 0); assert.equal(s.ap, 3);
+  assert.equal(s.people.length, 4); assert.equal(s.unit.kind, 'MS');
+  assert.deepEqual(G.validateSave(s), []);
+  const f = G.createState({ faction:'fed', seed:1 });
+  assert.notEqual(f.unit.kind, 'MS');
+});
+
+test('日常行動でAP消費と能力変化', () => {
+  const s = G.createState({ seed:7 });
+  const before = s.stats.pilot;
+  const r = G.dailyAction(s, 'training');
+  assert.equal(r.ok, true); assert.equal(s.ap, 2); assert.ok(s.stats.pilot > before);
+  const trustBefore = s.people[0].trust;
+  G.dailyAction(s, 'social', s.people[0].id);
+  assert.ok(s.people[0].trust > trustBefore);
+});
+
+test('戦闘でmerit/kills変化', () => {
+  const s = G.createState({ faction:'zeon', seed:99 });
+  s.stats.pilot = 90; s.stats.shoot = 90;
+  const r = G.resolveEncounter(s, 'front');
+  assert.equal(r.ok, true); assert.ok(s.merit > 0); assert.equal(s.sorties, 1); assert.ok(s.kills >= 0);
+  assert.equal(s.missionDone, true);
+});
+
+test('昇進', () => {
+  const s = G.createState({ seed:3 });
+  s.merit = 30;
+  assert.equal(G.checkPromotion(s), true);
+  assert.ok(s.rankIdx >= 2);
+  assert.ok(s.medals.length >= 1);
+});
+
+test('月進行で終戦到達', () => {
+  const s = G.createState({ faction:'zeon', seed:123 });
+  s.stats.pilot = 100; s.stats.shoot = 100; s.stats.melee = 100; s.hp = 100;
+  for (let i = 0; i < 20 && s.phase !== 'ended' && s.phase !== 'dead'; i++) {
+    s.hp = 100; s.unit.condition = 100; s.fatigue = 0;
+    if (G.TACTICAL_MONTHS.includes(s.monthIdx)) {
+      const b = G.createTactical(s); G.tacticalAuto(s, b);
+    } else {
+      G.resolveEncounter(s, 'support');
+    }
+    s.hp = Math.max(s.hp, 50);
+    const r = G.advanceMonth(s);
+    if (r.ended) break;
+  }
+  assert.equal(s.phase, 'ended');
+  assert.ok(s.endingTitle);
+});
+
+test('セーブ形式の往復', () => {
+  const s = G.createState({ name:'往復', faction:'fed', seed:5 });
+  G.dailyAction(s, 'study');
+  const parsed = G.parseState(G.serializeState(s));
+  assert.deepEqual(parsed, JSON.parse(JSON.stringify(s)));
+});
+
+test('戦死で人生記録生成', () => {
+  const s = G.createState({ seed:8 });
+  s.hp = 1; s.unit.condition = 0; s.fatigue = 100; s.stats.pilot = 0; s.stats.shoot = 0; s.stats.melee = 0;
+  // 決定的に戦死させるため複数シードで試行し、少なくとも記録生成経路を確認する
+  let died = false;
+  for (let seed = 1; seed < 200 && !died; seed++) {
+    const t = G.createState({ seed });
+    t.hp = 1; t.unit.condition = 0; t.fatigue = 100; t.stats.pilot = 0; t.stats.shoot = 0; t.stats.melee = 0; t.stats.command = 0;
+    G.resolveEncounter(t, 'front');
+    if (t.phase === 'dead') {
+      died = true;
+      const rec = G.makeRecord(t);
+      assert.equal(rec.endingTitle, '戦死');
+      assert.ok(rec.timeline.length >= 1);
+    }
+  }
+  assert.equal(died, true);
+});
+
+test('戦術SLGオートと進路分岐', () => {
+  const s = G.createState({ faction:'zeon', seed:21 });
+  s.monthIdx = 3;
+  const b = G.createTactical(s);
+  assert.equal(b.w, 8); assert.equal(b.h, 6);
+  const f = G.tacticalAuto(s, b);
+  assert.equal(f.ok, true); assert.equal(s.missionDone, true);
+  s.monthIdx = 12;
+  assert.equal(G.chooseCareer(s, 'special').ok, true);
+  assert.equal(s.flags.careerPath, 'special');
+});
+
+test('専用カラーは条件解放', () => {
+  const s = G.createState({ seed:2 });
+  assert.equal(G.dailyAction(s, 'paint').ok, false);
+  s.merit = 25;
+  assert.equal(G.dailyAction(s, 'paint').ok, true);
+  assert.equal(s.customPaint, true);
+});
+
+
+test('戦術SLGオートは能力で勝敗が変わる', () => {
+  function mk(faction, strong, month) {
+    const s = G.createState({ faction, seed: 42 });
+    s.monthIdx = month;
+    if (strong) { for (const k in s.stats) s.stats[k] = 100; s.unit = G.unitFor(faction, month, 7, 20); s.supply = 90; s.morale = 90; }
+    else { for (const k in s.stats) s.stats[k] = 0; s.unit.condition = 10; s.supply = 0; s.injury = 80; s.fatigue = 90; s.morale = 10; }
+    return s;
+  }
+  for (const f of ['fed', 'zeon']) {
+    const ss = mk(f, true, 15);
+    const rs = G.tacticalAuto(ss, G.createTactical(ss));
+    assert.equal(rs.result.outcome, 'victory', f + ' strong should win');
+    assert.ok(ss.history > 0);
+    const ws = mk(f, false, 15);
+    const rw = G.tacticalAuto(ws, G.createTactical(ws));
+    assert.equal(rw.result.outcome, 'defeat', f + ' weak should lose');
+    assert.equal(ws.history, 0);
+    assert.ok(rw.result.damage > rs.result.damage);
+  }
+  // 両陣営で同一結果にならない（中堅・最終決戦）
+  function mid(faction) {
+    const s = G.createState({ faction, seed: 42 });
+    s.monthIdx = 15;
+    for (const k in s.stats) s.stats[k] = 55;
+    s.unit = G.unitFor(faction, 15, 4, 10); s.supply = 60; s.morale = 60;
+    return s;
+  }
+  const fm = mid('fed'); const fmr = G.tacticalAuto(fm, G.createTactical(fm));
+  const zm = mid('zeon'); const zmr = G.tacticalAuto(zm, G.createTactical(zm));
+  assert.equal(fmr.result.outcome, 'victory');
+  assert.notEqual(zmr.result.outcome, fmr.result.outcome);
+});
+
+test('手動プレイの行動済み制限と敵ターン', () => {
+  const s = G.createState({ faction: 'zeon', seed: 21 });
+  s.monthIdx = 3;
+  const b = G.createTactical(s);
+  assert.equal(G.tacticalMove(b, 'player', 2, 3).ok, true);
+  assert.equal(G.tacticalMove(b, 'player', 3, 3).ok, false);
+  const enemyBefore = b.units.filter(u => u.side === 'enemy').map(u => u.x + ',' + u.y).join('|');
+  assert.equal(G.tacticalEndTurn(b).ok, true);
+  assert.equal(b.turn, 2);
+  assert.equal(b.units.find(u => u.id === 'player').moved, false);
+  const enemyAfter = b.units.filter(u => u.side === 'enemy').map(u => u.x + ',' + u.y).join('|');
+  assert.notEqual(enemyAfter, enemyBefore);
+  // 攻撃は1ターン1回
+  const s2 = G.createState({ faction: 'zeon', seed: 21 });
+  s2.monthIdx = 3;
+  const b2 = G.createTactical(s2);
+  const player = b2.units.find(u => u.id === 'player');
+  const e1 = b2.units.find(u => u.id === 'e1');
+  player.x = e1.x - 1; player.y = e1.y;
+  assert.equal(G.tacticalAttack(b2, 'player', 'e1').ok, true);
+  assert.equal(G.tacticalAttack(b2, 'player', 'e1').ok, false);
+});
+
+test('途中終了は撤退扱いで歴史改変が入らない', () => {
+  const s = G.createState({ faction: 'zeon', seed: 21 });
+  s.monthIdx = 3;
+  const b = G.createTactical(s);
+  const f = G.finishTactical(s, b, { retreat: true });
+  assert.equal(f.result.outcome, 'retreat');
+  assert.equal(f.result.victory, false);
+  assert.equal(s.history, 0);
+  assert.ok(f.result.damage <= 15);
+  assert.equal(s.missionDone, true);
+});
+
+test('補給・負傷・士気が戦闘力に反映される', () => {
+  const s = G.createState({ faction: 'zeon', seed: 1 });
+  s.supply = 100; const high = G.combatPower(s);
+  s.supply = 0; const low = G.combatPower(s);
+  assert.ok(low < high);
+  s.supply = 55; const base = G.combatPower(s);
+  s.injury = 80; assert.ok(G.combatPower(s) < base);
+  s.injury = 0; s.morale = 100; assert.ok(G.combatPower(s) > base);
+  // 整備の回復量も補給で変わる
+  const t = G.createState({ faction: 'zeon', seed: 1 });
+  t.unit.condition = 0; t.supply = 100;
+  G.dailyAction(t, 'maintenance');
+  const recoveredHigh = t.unit.condition;
+  const t2 = G.createState({ faction: 'zeon', seed: 1 });
+  t2.unit.condition = 0; t2.supply = 0;
+  G.dailyAction(t2, 'maintenance');
+  assert.ok(t2.unit.condition < recoveredHigh);
+});
+
+test('validateSaveが不正な中身を拒否する', () => {
+  const ok = G.createState({ seed: 1 });
+  assert.deepEqual(G.validateSave(ok), []);
+  const frac = G.createState({ seed: 1 }); frac.monthIdx = 1.5;
+  assert.ok(G.validateSave(frac).length > 0);
+  const noLines = G.createState({ seed: 1 }); delete noLines.people[0].lines;
+  assert.ok(G.validateSave(noLines).length > 0);
+  const noCareer = G.createState({ seed: 1 }); delete noCareer.career.captain;
+  assert.ok(G.validateSave(noCareer).length > 0);
+  const badLog = G.createState({ seed: 1 }); badLog.log = ['文字列'];
+  assert.ok(G.validateSave(badLog).length > 0);
+  const badRank = G.createState({ seed: 1 }); badRank.rankIdx = 99;
+  assert.ok(G.validateSave(badRank).length > 0);
+  assert.throws(() => G.parseState(JSON.stringify(frac)), /セーブ形式エラー/);
+  assert.throws(() => G.parseState('{壊れたJSON'), /セーブ形式エラー/);
+});
+
+test('破損した人生記録でも落ちない', () => {
+  assert.deepEqual(G.normalizeRecords('null'), []);
+  assert.deepEqual(G.normalizeRecords('{"a":1}'), []);
+  assert.deepEqual(G.normalizeRecords('壊れた'), []);
+  assert.deepEqual(G.normalizeRecords(null), []);
+  const recs = G.normalizeRecords('[{"name":"x"}]');
+  assert.equal(recs.length, 1);
+  assert.deepEqual(recs[0].timeline, []);
+  assert.deepEqual(recs[0].medals, []);
+});
+
+test('連邦終盤機体がジオン終盤機より強く救済ルートがある', () => {
+  const zeonLate = G.unitFor('zeon', 15, 7, 20);
+  const fedBase = G.unitFor('fed', 15, 0, 0);
+  const fedProtoByRank = G.unitFor('fed', 15, 4, 0);
+  const fedProtoBySorties = G.unitFor('fed', 15, 0, 10);
+  assert.ok(fedBase.power > zeonLate.power);
+  assert.ok(fedProtoByRank.power > fedBase.power);
+  assert.equal(fedProtoBySorties.power, fedProtoByRank.power);
+  // 序盤はジオンが強い
+  assert.ok(G.unitFor('zeon', 0, 0, 0).power > G.unitFor('fed', 0, 0, 0).power);
+});
+
+console.log('All', passed, 'tests passed');

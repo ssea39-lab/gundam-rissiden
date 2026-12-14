@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宇宙世紀立志伝 試作版（再現実装）</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>宇宙世紀立志伝 試作版</h1><p>一兵卒から身を起こす、一年戦争の人生・出世シミュレーション（再現実装）</p></header>
+<main>
+<section id="title-screen">
+  <h2>入隊する</h2>
+  <label>名前 <input id="player-name" maxlength="20" placeholder="名もなき兵士"></label>
+  <label>陣営 <select id="faction"><option value="fed">地球連邦軍</option><option value="zeon">ジオン軍</option></select></label>
+  <label>出身 <select id="origin"></select></label>
+  <label>入隊理由 <select id="motive"></select></label>
+  <label>得意分野 <select id="specialty"></select></label>
+  <label>パーソナルカラー <select id="color"></select></label>
+  <button id="new-game">はじめから（入隊する）</button>
+  <h2>続きから</h2><div id="title-saves"></div>
+  <h2>人生記録</h2><div id="title-records"></div>
+</section>
+<section id="game-screen" style="display:none">
+  <div id="status"></div>
+  <h3>戦況報告</h3><p id="war-report"></p>
+  <p id="message" role="status"></p>
+  <h3>日常行動（月3回）</h3>
+  <label>相手 <select id="person-select"></select></label>
+  <label>進路磨きの方向 <select id="career-select"><option value="special">特殊部隊</option><option value="captain">艦長</option><option value="politician">政治家</option></select></label>
+  <div id="daily-actions" class="actions"></div>
+  <h3>仲間</h3><div id="people"></div>
+  <h3>出撃</h3><div id="mission"></div><div id="battle"></div>
+  <div id="career-box"></div>
+  <h3>セーブ</h3>
+  <label>手動スロット <select id="slot-select"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+  <button id="save-manual">手動セーブ</button><button id="back-title">タイトルへ</button>
+  <div id="game-saves"></div>
+  <h3>人生記録</h3><div id="game-records"></div>
+  <h3>記録</h3><div id="log"></div>
+</section>
+</main>
+<script src="game.js"></script>
+</body>
+</html>
