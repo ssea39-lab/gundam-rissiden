@@ -232,4 +232,31 @@ test('連邦終盤機体がジオン終盤機より強く救済ルートがあ�
   assert.ok(G.unitFor('zeon', 0, 0, 0).power > G.unitFor('fed', 0, 0, 0).power);
 });
 
+test('オートセーブ保護ガードの判定', () => {
+  const empty = [0, 1, 2, 3].map(slot => ({ slot, empty: true }));
+  const full = [
+    { slot: 0, empty: false, name: '既存の人生' },
+    { slot: 1, empty: false, name: '手動セーブ' },
+    { slot: 2, empty: true },
+    { slot: 3, empty: false, error: true }
+  ];
+  // slot 0 あり→入隊確定は確認必要、なし→不要
+  assert.equal(G.needsSaveConfirm(full, 'new-game', 0), true);
+  assert.equal(G.needsSaveConfirm(empty, 'new-game', 0), false);
+  // slot 0 削除は確認必要、手動スロット削除は不要
+  assert.equal(G.needsSaveConfirm(full, 'delete', 0), true);
+  assert.equal(G.needsSaveConfirm(empty, 'delete', 0), false);
+  assert.equal(G.needsSaveConfirm(full, 'delete', 1), false);
+  // 既存あり手動スロット上書きは確認必要、空きスロットは不要
+  assert.equal(G.needsSaveConfirm(full, 'overwrite', 1), true);
+  assert.equal(G.needsSaveConfirm(full, 'overwrite', 2), false);
+  // 破損セーブも占有として扱い、上書き前に確認する
+  assert.equal(G.needsSaveConfirm(full, 'overwrite', 3), true);
+  // 一覧が取れない場合は確認不要（ガードで止めない）
+  assert.equal(G.needsSaveConfirm([], 'new-game', 0), false);
+  assert.equal(G.needsSaveConfirm(null, 'overwrite', 1), false);
+  assert.equal(G.saveSlotOccupied(full, 0), true);
+  assert.equal(G.saveSlotOccupied(empty, 0), false);
+});
+
 console.log('All', passed, 'tests passed');

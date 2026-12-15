@@ -557,6 +557,23 @@ timeline: Array.isArray(r.timeline)? r.timeline.filter(t=>t&&typeof t==='object'
 }));
 }
 function serializeState(state){ return JSON.stringify(state);}
+/* セーブ保護ガード判定（純粋関数）。
+saves は listSaves() 形式の配列（{slot, empty, ...}）を想定する。
+- 'new-game': slot 0（オートセーブ）に既存セーブがあると、新規入隊で上書きされるため確認が必要
+- 'delete': slot 0 の削除は、既存セーブがある場合に確認が必要（手動スロットの削除は確認不要）
+- 'overwrite': 対象スロットに既存セーブがある場合に確認が必要（空きスロットは不要）
+破損セーブ（error）も占有として扱い、上書き・削除の前に確認する。 */
+function saveSlotOccupied(saves, slot) {
+if (!Array.isArray(saves)) return false;
+const entry = saves.find(s => s && s.slot === slot);
+return !!(entry && !entry.empty);
+}
+function needsSaveConfirm(saves, action, slot) {
+if (action === 'new-game') return saveSlotOccupied(saves, 0);
+if (action === 'delete') return slot === 0 && saveSlotOccupied(saves, 0);
+if (action === 'overwrite') return saveSlotOccupied(saves, slot);
+return false;
+}
 function parseState(json){
 let obj;
 try { obj=typeof json==='string'?JSON.parse(json):json; } catch(e) { throw new Error('セーブ形式エラー: JSONとして読めない'); }
@@ -564,7 +581,7 @@ const errors=validateSave(obj);
 if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
 return obj;
 }
-const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,normalizeRecords,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,nextRand};
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,normalizeRecords,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
 if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
 
 /* ===== ブラウザUI（Nodeでは実行しない） ===== */
@@ -591,7 +608,7 @@ if (typeof document !== 'undefined') {
       ? '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：空</span></div>'
       : '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：'+esc(s.name||'破損')+' / '+esc(s.date||'')+' / '+esc(s.rank||'')+'</span><button data-load="'+s.slot+'">読込</button>'+'<button data-del="'+s.slot+'">削除</button>'+'</div>').join('');
     el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{ const s=loadFromSlot(Number(b.dataset.load)); if(s){ state=s; battle=null; showGame(); }});
-    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ localStorage.removeItem(SAVE_PREFIX+b.dataset.del); renderAll(); });
+    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ const slot=Number(b.dataset.del); if(needsSaveConfirm(listSaves(),'delete',slot) && !window.confirm('オートセーブ（スロット0）を削除します。現在の人生の自動保存が消えます。よろしいですか？')) return; localStorage.removeItem(SAVE_PREFIX+slot); renderAll(); });
   }
   function renderRecords(el){
     const recs=listRecords();
@@ -668,10 +685,11 @@ if (typeof document !== 'undefined') {
     fillSelect('origin',ORIGINS); fillSelect('motive',MOTIVES); fillSelect('specialty',SPECIALTIES);
     $('color').innerHTML=COLORS.map(c=>'<option value="'+c.value+'">'+c.name+'</option>').join('');
     $('new-game').onclick=()=>{
+      if(needsSaveConfirm(listSaves(),'new-game',0) && !window.confirm('オートセーブ（スロット0）に既存の人生があります。新しい人生を始めると上書きされます。よろしいですか？')) return;
       state=createState({ name:$('player-name').value, faction:$('faction').value, origin:$('origin').value, motive:$('motive').value, specialty:$('specialty').value, color:$('color').value, seed:Date.now()>>>0 });
       battle=null; autosave(); showGame();
     };
-    $('save-manual').onclick=()=>{ saveToSlot(Number($('slot-select').value)); renderAll(); $('message').textContent='手動セーブした。'; };
+    $('save-manual').onclick=()=>{ const slot=Number($('slot-select').value); if(needsSaveConfirm(listSaves(),'overwrite',slot) && !window.confirm('スロット'+slot+'には既存のセーブがあります。上書きしますか？')) return; saveToSlot(slot); renderAll(); $('message').textContent='手動セーブした。'; };
     $('back-title').onclick=()=>{ autosave(); state=null; battle=null; showTitle(); };
     showTitle();
   });
