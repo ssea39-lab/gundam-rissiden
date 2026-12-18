@@ -259,6 +259,27 @@ const base = state.faction === 'zeon'
 : (state.monthIdx < 6? '連邦軍はMSを持たず苦戦している。耐えることが任務だ。': '連邦の新型機が配備され、反攻の兆しが見える。');
 return (op? '' + op.name + 'が迫っている。': '') + base + ' 補給:' + state.supply + ' 戦況:' + state.warScore;
 }
+function missionBriefing(state) {
+/* 出撃前ブリーフィング（表示専用・純粋関数）。内容は既存データだけから生成し、無い情報は作らない。
+   - 任務種別: TACTICAL_MONTHS の月は大作戦（戦術SLG）、それ以外は通常任務（局面戦闘）
+   - 必須/任意: advanceMonth は missionDone でないと翌月へ進めない仕様のため、出撃は常に「必須」
+   - 歴史改変: 大作戦は MAJOR_OPS の history 値（勝利時の加算）だけを表示する */
+const op = MAJOR_OPS[state.monthIdx] || null;
+const tactical = TACTICAL_MONTHS.includes(state.monthIdx);
+return {
+kind: tactical? 'tactical': 'encounter',
+opName: op? op.name: null,
+title: tactical? '大作戦「' + op.name + '」': '通常任務',
+dateLabel: monthLabel(state.monthIdx),
+situation: warReport(state),
+required: true,
+requiredText: '必須の出撃（終えないと翌月へ進めない）',
+historyBonus: op? op.history: 0,
+unitName: state.unit.name,
+unitCondition: state.unit.condition,
+supply: state.supply
+};
+}
 function combatPower(state) {
 const s = state.stats;
 const conditionFactor = 0.5 + state.unit.condition / 200;
@@ -394,6 +415,21 @@ a.acted=true;
 dealDamage(battle,a,t);
 checkTacticalEnd(battle);
 return {ok:true};
+}
+function tacticalRangeInfo(battle, unitId) {
+/* 戦術SLGの範囲表示用（純粋関数・戦闘ルールは変更しない）。
+   移動可能マスは tacticalMove と同じ判定（マンハッタン距離 <= move、かつ占有されていない空きマス）、
+   攻撃範囲・攻撃可能対象は tacticalAttack と同じ判定（マンハッタン距離 <= range）で算出する。 */
+const u = battle.units.find(v=>v.id===unitId);
+if (!u || u.hp<=0) return { unit:null, moveCells:[], attackCells:[], targets:[] };
+const moveCells=[], attackCells=[], targets=[];
+for (let y=0;y<battle.h;y++) for (let x=0;x<battle.w;x++) {
+const d = Math.abs(x-u.x)+Math.abs(y-u.y);
+if (d>0 && d<=u.move && cellFree(battle,x,y)) moveCells.push({x,y});
+if (d>0 && d<=u.range) attackCells.push({x,y});
+}
+for (const t of battle.units) if (t.side!==u.side && t.hp>0 && dist(u,t)<=u.range) targets.push(t.id);
+return { unit:u, moveCells, attackCells, targets };
 }
 function checkTacticalEnd(battle){
 const enemies=battle.units.filter(u=>u.side==='enemy'&&u.hp>0);
@@ -621,7 +657,7 @@ const errors=validateSave(obj);
 if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
 return obj;
 }
-const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,normalizeRecords,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,missionBriefing,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,normalizeRecords,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
 if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
 
 /* ===== ブラウザUI（Nodeでは実行しない） ===== */
@@ -631,8 +667,17 @@ if (typeof document !== 'undefined') {
   let state = null;
   let battle = null;
   let selectedUnit = 'player';
+  let selectedPersonId = null;
   const $ = id => document.getElementById(id);
   function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  /* パラメータのバー表示。数値も併記する。色は「良さ」で決める: 50以上=緑(ok)、25以上=黄(warn)、未満=赤(bad)。
+     負傷・疲労のように高いほど悪いものは invert=true で良し悪しを反転させる。 */
+  function meterHtml(label, value, invert){
+    const v = clamp(Math.round(value), 0, 100);
+    const level = invert? 100 - v: v;
+    const cls = level >= 50? 'ok': (level >= 25? 'warn': 'bad');
+    return '<div class="meter"><span class="meter-label">'+label+'</span><span class="bar"><i class="'+cls+'" style="width:'+v+'%"></i></span><span class="meter-val">'+v+'</span></div>';
+  }
   function saveToSlot(slot){ if(!state) return; localStorage.setItem(SAVE_PREFIX+slot, serializeState(state)); }
   function loadFromSlot(slot){ const raw=localStorage.getItem(SAVE_PREFIX+slot); if(!raw) return null; try{ return parseState(raw);}catch(e){ alert(e.message); return null; } }
   function listSaves(){ return [0,1,2,3].map(slot=>{ const raw=localStorage.getItem(SAVE_PREFIX+slot); if(!raw) return {slot,empty:true}; try{ const s=parseState(raw); return {slot,empty:false,name:s.name,faction:s.faction,date:monthLabel(s.monthIdx),rank:rankName(s)};}catch(e){ return {slot,empty:false,error:true}; } }); }
@@ -673,18 +718,29 @@ if (typeof document !== 'undefined') {
     $('status').innerHTML='<h2>'+esc(state.name)+'（'+esc(rankName(state))+'）</h2>'
       +'<div class="grid2"><span>'+monthLabel(state.monthIdx)+'</span><span>陣営：'+(state.faction==='zeon'?'ジオン':'連邦')+'</span>'
       +'<span>配属：'+esc(state.assignment)+'</span><span>行動残り：'+state.ap+(state.missionDone||(battle&&!battle.finished)?'（出撃済み）':'')+'</span>'
-      +'<span>体力：'+state.hp+' 負傷：'+state.injury+' 疲労：'+state.fatigue+'</span><span>士気：'+state.morale+' 資金：'+state.money+'</span>'
-      +'<span>功績：'+state.merit+' 撃破：'+state.kills+' 出撃：'+state.sorties+'</span><span>歴史改変度：'+state.history+' 戦況：'+state.warScore+'</span>'
-      +'<span>機体：'+esc(state.unit.name)+' 状態'+state.unit.condition+'</span><span>補給：'+state.supply+' 好感：'+state.favor+' 影響力：'+state.influence+'</span></div>'
+      +'<span>資金：'+state.money+' 功績：'+state.merit+' 撃破：'+state.kills+' 出撃：'+state.sorties+'</span><span>歴史改変度：'+state.history+' 戦況：'+state.warScore+'</span>'
+      +'<span>機体：'+esc(state.unit.name)+'</span><span>好感：'+state.favor+' 影響力：'+state.influence+'</span></div>'
+      +'<div class="meters">'
+      + meterHtml('体力', state.hp, false)
+      + meterHtml('負傷', state.injury, true)
+      + meterHtml('疲労', state.fatigue, true)
+      + meterHtml('士気', state.morale, false)
+      + meterHtml('補給', state.supply, false)
+      + meterHtml('機体状態', state.unit.condition, false)
+      +'</div>'
       +'<div class="stats">'+Object.entries(state.stats).map(([k,v])=>'<span>'+(STAT_LABELS[k]||k)+'：'+v+'</span>').join(' ')+'</div>'
       +'<div>進路適性 特殊:'+state.career.special+' 艦長:'+state.career.captain+' 政治:'+state.career.politician+(state.flags.careerPath?' / 選択済:'+esc(state.assignment):'')+'</div>'
       +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+unitArtImg(state.unit)+'</div>';
     $('war-report').textContent=warReport(state);
     $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em></div></div>').join('');
-    $('person-select').innerHTML=state.people.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');
+    /* 話す相手の選択はコンボボックスではなく、ポートレートのカードをタップして選ぶ形にする。
+       ポートレートが無い人物は personAvatar のSVGフォールバックがそのままカードに出る。 */
+    if(!state.people.some(p=>p.id===selectedPersonId)) selectedPersonId = state.people.length? state.people[0].id: null;
+    $('person-picker').innerHTML=state.people.map(p=>'<button type="button" class="person-card'+(p.id===selectedPersonId?' sel':'')+'" data-person="'+esc(p.id)+'"'+(p.alive?'':' disabled')+'>'+personAvatar(p)+'<span class="person-card-name">'+esc(p.name)+'</span><span class="person-card-role">'+esc(p.role)+(p.alive?'':'（戦死）')+'</span></button>').join('');
+    $('person-picker').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{ selectedPersonId=b.dataset.person; renderAll(); });
     $('daily-actions').innerHTML=DAILY_ACTIONS.map(a=>'<button data-action="'+a.id+'" '+(state.phase!=='daily'||state.ap<=0||battle?'disabled':'')+'>'+a.name+'<small>'+a.desc+'</small></button>').join('');
     $('daily-actions').querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
-      let target=$('person-select').value;
+      let target=selectedPersonId;
       if(b.dataset.action==='career') target=$('career-select').value;
       const r=dailyAction(state,b.dataset.action,target);
       $('message').textContent=r.message; autosave(); renderAll();
@@ -695,11 +751,19 @@ if (typeof document !== 'undefined') {
     const sortieWarning= state.missionDone || (battle && !battle.finished) || state.phase==='dead' || state.phase==='ended' ? ''
       : state.ap>0 ? '<p class="sortie-warning">⚠ 先に出撃すると、今月の日常行動は終了します（残り'+state.ap+'回）。日常行動を終えてから出撃してください。</p>'
       : '<p class="sortie-note">今月の日常行動は終了しています。出撃できます。</p>';
+    /* 出撃前ブリーフィング: 方針選択の前に、任務の種別・戦況・必須かどうか・位置づけを示す。
+       内容は missionBriefing（既存データからのみ生成）に委ね、ここでは表示だけを行う。 */
+    const bf = missionBriefing(state);
+    const briefingHtml = '<div class="briefing"><h4>任務ブリーフィング：'+esc(bf.title)+'</h4>'
+      +'<p>時期：'+esc(bf.dateLabel)+'／種別：'+(bf.kind==='tactical'?'大作戦（戦術SLG）':'通常任務（局面戦闘）')+'／'+esc(bf.requiredText)+'</p>'
+      +'<p>戦況：'+esc(bf.situation)+'</p>'
+      +(bf.historyBonus? '<p>位置づけ：この大作戦で勝利すると、歴史改変度が+'+bf.historyBonus+'する。</p>': '<p>位置づけ：通常任務。戦果は功績と戦況に反映される。</p>')
+      +'<p>自軍：'+esc(bf.unitName)+'（機体状態'+bf.unitCondition+'）／補給'+bf.supply+'</p></div>';
     $('mission').innerHTML= state.phase==='dead' ? '<p>戦死した。人生記録を確認しよう。</p>'
       : state.phase==='ended' ? '<p>終戦。エピローグ：'+esc(state.endingTitle||'')+'</p>'
       : state.missionDone ? '<p>今月の出撃完了：'+esc(state.lastResult?state.lastResult.summary:'')+'</p><button id="next-month">翌月へ進む</button>'
-      : isTactical ? sortieWarning+'<p>今月は大作戦。戦術SLGで戦う。</p><button id="start-tactical">戦術SLG開始</button>'
-      : sortieWarning+'<p>局面戦闘：方針を選んで出撃。</p><button data-choice="front">正面から交戦</button><button data-choice="flank">側面から奇襲</button><button data-choice="support">味方を援護</button><button data-choice="retreat">撤退を判断</button>';
+      : isTactical ? sortieWarning+briefingHtml+'<button id="start-tactical">戦術SLG開始</button>'
+      : sortieWarning+briefingHtml+'<p>方針を選んで出撃。</p><button data-choice="front">正面から交戦</button><button data-choice="flank">側面から奇襲</button><button data-choice="support">味方を援護</button><button data-choice="retreat">撤退を判断</button>';
     $('mission').querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{ if(state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; const r=resolveEncounter(state,b.dataset.choice); $('message').textContent=r.ok?r.result.summary:r.message; afterMission(); });
     const nm=$('next-month'); if(nm) nm.onclick=()=>{ const r=advanceMonth(state); $('message').textContent=r.message; if(r.record) addRecord(r.record); autosave(); renderAll(); };
     const st=$('start-tactical'); if(st){ st.textContent=battle&&!battle.finished?'戦術SLG再開':'戦術SLG開始'; st.onclick=()=>{ if((!battle||battle.finished) && state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; if(!battle||battle.finished){ battle=createTactical(state); selectedUnit='player'; } renderBattle(); }; }
@@ -716,13 +780,29 @@ if (typeof document !== 'undefined') {
   }
   function renderBattle(){
     if(!battle){ $('battle').innerHTML=''; return; }
+    /* 選択中ユニットの移動可能範囲・攻撃範囲をハイライトする（算出は tacticalRangeInfo、ルールは不変）。
+       移動済みのユニットには移動範囲を、攻撃済みのユニットには攻撃範囲を出さない（できると誤解させないため）。 */
+    const range=tacticalRangeInfo(battle, selectedUnit);
+    const su=range.unit;
+    const moveSet=new Set((su&&!su.moved? range.moveCells: []).map(c=>c.x+','+c.y));
+    const atkSet=new Set((su&&!su.acted? range.attackCells: []).map(c=>c.x+','+c.y));
+    const targetSet=new Set(su&&!su.acted? range.targets: []);
     let cells='';
     for(let y=0;y<battle.h;y++) for(let x=0;x<battle.w;x++){
       const u=battle.units.find(v=>v.hp>0&&v.x===x&&v.y===y);
-      cells+='<button class="cell '+(u?(u.side==='ally'?'ally':'enemy'):'')+(u&&u.id===selectedUnit?' sel':'')+'" data-x="'+x+'" data-y="'+y+'" data-unit="'+(u?u.id:'')+'">'+(u?esc(u.name.slice(0,2))+'<br>'+u.hp:'')+'</button>';
+      const key=x+','+y;
+      let cls='cell '+(u?(u.side==='ally'?'ally':'enemy'):'');
+      if(u&&u.id===selectedUnit) cls+=' sel';
+      if(!u&&moveSet.has(key)) cls+=' movable';
+      if(!u&&atkSet.has(key)) cls+=' inrange';
+      if(u&&u.side==='enemy'&&targetSet.has(u.id)) cls+=' targetable';
+      cells+='<button class="'+cls+'" data-x="'+x+'" data-y="'+y+'" data-unit="'+(u?u.id:'')+'">'+(u?esc(u.name.slice(0,2))+'<br>'+u.hp:'')+'</button>';
     }
+    const unitInfo= su? '<p class="unit-info">選択中：'+esc(su.name)+' HP'+su.hp+'/'+su.maxHp+' 移動力'+su.move+' 射程'+su.range+'マス'+(su.moved?' 移動済み':'')+(su.acted?' 攻撃済み':'')+'</p>'
+      +'<p class="legend">盤面の色：<span class="lg-movable">■</span>移動可能範囲 <span class="lg-inrange">■</span>攻撃範囲（射程'+su.range+'マス以内） <span class="lg-target">■</span>攻撃できる敵</p>': '';
     $('battle').innerHTML='<h3>戦術SLG（'+battle.w+'x'+battle.h+'）ターン'+battle.turn+'</h3><div class="board" style="grid-template-columns:repeat('+battle.w+',1fr)">'+cells+'</div>'
-      +'<p>自軍ユニットを選んで空きマスで移動、射程内の敵をクリックで攻撃。</p>'
+      + unitInfo
+      +'<p>自軍ユニットを選んで、色の付いた空きマスで移動、攻撃できる敵（赤枠）をクリックで攻撃。</p>'
       +'<button id="auto-btn">オートで決着</button> <button id="endturn-btn">ターン終了（敵ターン）</button> <button id="finish-btn">現在の戦況で終了（撤退）</button>'
       +'<div class="battle-log">'+battle.log.slice(-12).map(esc).join('<br>')+'</div>';
     $('battle').querySelectorAll('.cell').forEach(c=>c.onclick=()=>{

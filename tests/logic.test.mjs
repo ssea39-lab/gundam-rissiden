@@ -444,4 +444,92 @@ test('補給調達の境界: ジオンは影響力ちょうど3で実行でき�
   assert.ok(rf.message.includes('補給が2回復した'), '実回復量を表示する: ' + rf.message);
 });
 
+test('任務ブリーフィングは既存データだけから生成される（UI改善・出撃前の説明）', () => {
+  // 通常任務の月: 局面戦闘・歴史改変ボーナスなし・出撃は必須（advanceMonth の仕様どおり）
+  const s = G.createState({ faction: 'fed', seed: 5 });
+  const b0 = G.missionBriefing(s);
+  assert.equal(b0.kind, 'encounter'); assert.equal(b0.opName, null); assert.equal(b0.historyBonus, 0);
+  assert.equal(b0.required, true); assert.ok(b0.requiredText.includes('翌月へ進めない'));
+  assert.equal(b0.dateLabel, 'U.C.0078年10月'); assert.equal(b0.situation, G.warReport(s));
+  assert.equal(b0.unitName, s.unit.name); assert.equal(b0.supply, s.supply);
+  // 大作戦の月（monthIdx 3）: 戦術SLG・作戦名と改変ボーナスは MAJOR_OPS の値と一致する
+  s.monthIdx = 3;
+  const b3 = G.missionBriefing(s);
+  assert.equal(b3.kind, 'tactical'); assert.equal(b3.opName, 'ルウム戦役');
+  assert.equal(b3.historyBonus, G.MAJOR_OPS[3].history);
+  assert.ok(b3.title.includes('ルウム戦役'));
+  // 最終決戦（monthIdx 15）
+  s.monthIdx = 15;
+  const b15 = G.missionBriefing(s);
+  assert.equal(b15.kind, 'tactical'); assert.equal(b15.opName, '最終決戦'); assert.equal(b15.historyBonus, 12);
+});
+
+test('戦術SLGの範囲算出は移動・攻撃ルールと一致する（UI改善・範囲表示）', () => {
+  const s = G.createState({ faction: 'zeon', seed: 3 });
+  s.monthIdx = 3;
+  const battle = G.createTactical(s);
+  const player = battle.units.find(u => u.id === 'player');
+  const info = G.tacticalRangeInfo(battle, 'player');
+  assert.equal(info.unit, player);
+  // 移動可能マス: 全て距離 <= move の空きマスで、範囲外・占有マスは含まれない
+  assert.ok(info.moveCells.length > 0);
+  for (const c of info.moveCells) {
+    assert.ok(Math.abs(c.x - player.x) + Math.abs(c.y - player.y) <= player.move, '移動範囲内');
+    assert.ok(!battle.units.some(v => v.hp > 0 && v.x === c.x && v.y === c.y), '占有マスは含まない');
+  }
+  const ally1 = battle.units.find(u => u.id === 'ally1');
+  assert.ok(!info.moveCells.some(c => c.x === ally1.x && c.y === ally1.y), '僚機のマスは移動不可');
+  assert.ok(!info.moveCells.some(c => Math.abs(c.x - player.x) + Math.abs(c.y - player.y) > player.move), '範囲外は含まない');
+  // 算出した移動可能マスへは tacticalMove が成功し、範囲外は失敗する（ルールと表示の一致）
+  const dest = info.moveCells[0];
+  const clone = JSON.parse(JSON.stringify(battle));
+  assert.equal(G.tacticalMove(clone, 'player', dest.x, dest.y).ok, true);
+  const far = { x: player.x, y: player.y + player.move + 2 };
+  if (far.y < battle.h) assert.equal(G.tacticalMove(JSON.parse(JSON.stringify(battle)), 'player', far.x, far.y).ok, false);
+  // 初期配置では敵は射程外（攻撃可能対象なし）。自機を敵の隣へ置くと対象と攻撃範囲に現れる
+  assert.deepEqual(info.targets, []);
+  player.x = 5; player.y = 2;
+  const info2 = G.tacticalRangeInfo(battle, 'player');
+  assert.ok(info2.targets.includes('e1'), '射程内の敵が攻撃可能対象になる');
+  assert.ok(info2.attackCells.some(c => c.x === 6 && c.y === 2), '敵のマスが攻撃範囲に含まれる');
+  // tacticalAttack も同じ相手に成功する（表示とルールの一致）
+  assert.equal(G.tacticalAttack(battle, 'player', 'e1').ok, true);
+  // 存在しないユニット・撃破済みユニットは空の結果
+  assert.equal(G.tacticalRangeInfo(battle, 'nope').unit, null);
+});
+
+test('UI改善5点の配線がある（片山テストプレイ指摘 2026-12-19）', () => {
+  // UI描画はブラウザ側コードのため、ソース上の配線を回帰として固定する（実表示は画面確認で別途検証）
+  const fs = require('node:fs');
+  const html = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  // 1. パラメータのバー表示
+  assert.ok(src.includes('meterHtml('), 'バー表示ヘルパーがある');
+  for (const label of ['体力', '補給', '機体状態', '士気', '疲労', '負傷']) {
+    assert.ok(src.includes("meterHtml('" + label + "'"), label + ' のバーがある');
+  }
+  assert.ok(css.includes('.bar i.ok{') && css.includes('.bar i.warn{') && css.includes('.bar i.bad{'), 'バーの状態色がある');
+  // 2. 話す相手はコンボボックスではなく画像カードで選ぶ
+  assert.ok(html.includes('id="person-picker"'), '相手選択のカード置き場がある');
+  assert.ok(!html.includes('person-select'), '相手選択のコンボボックスは撤去した');
+  assert.ok(src.includes('person-card'), '人物カードを描画する');
+  assert.ok(src.includes('selectedPersonId'), '選択中の相手を保持する');
+  assert.ok(src.includes('personAvatar(p)'), 'カードにポートレート（フォールバック付き）を使う');
+  // 3. 出撃前ブリーフィング
+  assert.ok(src.includes('missionBriefing(state)'), 'ブリーフィングを生成して表示する');
+  assert.ok(src.includes('class="briefing"'), 'ブリーフィングの枠がある');
+  assert.ok(css.includes('.briefing{'), 'ブリーフィングのスタイルがある');
+  // 4. セーブ関連は出撃エリアから離し、画面下部（記録の後ろ）へ移す
+  assert.ok(html.indexOf('id="save-manual"') > html.indexOf('id="log"'), 'セーブは記録より後ろ（画面下部）にある');
+  assert.ok(html.includes('class="save-zone"'), 'セーブゾーンの区切りがある');
+  assert.ok(css.includes('.save-zone{'), 'セーブゾーンのスタイルがある');
+  // 5. 戦術SLGの範囲表示
+  assert.ok(src.includes('tacticalRangeInfo(battle, selectedUnit)'), '範囲算出を盤面描画に使う');
+  for (const cls of ['movable', 'inrange', 'targetable']) {
+    assert.ok(src.includes(cls), cls + ' のハイライトを付ける');
+    assert.ok(css.includes('.cell.' + cls + '{'), cls + ' のスタイルがある');
+  }
+});
+
 console.log('All', passed, 'tests passed');
