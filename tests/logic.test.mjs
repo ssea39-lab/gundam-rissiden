@@ -323,4 +323,24 @@ test('出撃警告と出撃済み表示のUI配線がある（Phase 1-A 項目1�
   assert.ok(css.includes('.sortie-note{'), '案内のスタイルがある');
 });
 
+test('生成イラストのUI配線がある（ビジュアル強化）', () => {
+  // タイトルと各シーンのバナーに、自前生成イラスト（assets.js のデータURI）を表示する配線を固定する
+  const html = require('node:fs').readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  for (const key of ['keyVisual', 'bridge', 'lounge', 'hangar']) {
+    assert.ok(html.includes('data-asset="' + key + '"'), 'index.html に data-asset="' + key + '" がある');
+  }
+  assert.ok(html.includes('<script src="assets.js"></script>'), 'assets.js を読み込む');
+  const src = require('node:fs').readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('window.GAME_ASSETS'), 'game.js が GAME_ASSETS を参照する');
+  assert.ok(src.includes("querySelectorAll('img[data-asset]')"), 'img[data-asset] へ src を流し込む');
+  const css = require('node:fs').readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.asset-img{'), 'イラスト表示のスタイルがある');
+  assert.ok(css.includes('.scene-banner{'), 'シーンバナーのスタイルがある');
+  const assets = require('node:fs').readFileSync(new URL('../src/assets.js', import.meta.url), 'utf8');
+  assert.ok(assets.includes('window.GAME_ASSETS'), 'assets.js が GAME_ASSETS を定義する');
+  for (const key of ['keyVisual', 'bridge', 'lounge', 'hangar']) {
+    assert.ok(assets.includes(key + ": 'data:image/jpeg;base64,"), 'assets.js に ' + key + ' のデータURIがある');
+  }
+});
+
 console.log('All', passed, 'tests passed');
