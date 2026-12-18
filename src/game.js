@@ -132,6 +132,7 @@ const DAILY_ACTIONS = [
 { id:'social', name:'交流', desc:'仲間と話す（相手を選ぶ）'},
 { id:'romance', name:'恋愛', desc:'気になる相手と過ごす'},
 { id:'maintenance', name:'整備', desc:'機体を整える'},
+{ id:'procure', name:'補給調達', desc:'資金30で補給を取り寄せる（ジオンは影響力3も必要）'},
 { id:'faction', name:'派閥工作', desc:'政治と人脈を動かす'},
 { id:'rest', name:'休暇', desc:'疲労と傷を癒やす'},
 { id:'career', name:'進路磨き', desc:'特殊部隊・艦長・政治家の適性を伸ばす'},
@@ -145,6 +146,9 @@ const action = DAILY_ACTIONS.find(a => a.id === actionId);
 if (!action) return { ok:false, message:'不明な行動。'};
 if (actionId === 'paint' &&!paintUnlocked(state)) return { ok:false, message:'まだ専用カラーを許されていない（功績25以上が必要）。'};
 if (actionId === 'paint' && state.customPaint) return { ok:false, message:'すでに専用カラー塗装済み。'};
+if (actionId === 'procure' && state.supply >= 100) return { ok:false, message:'補給はすでに満タンだ。'};
+if (actionId === 'procure' && state.money < 30) return { ok:false, message:'資金が足りない（補給調達には資金30が必要）。'};
+if (actionId === 'procure' && state.faction === 'zeon' && state.influence < 3) return { ok:false, message:'調達のツテがない（ジオンの補給調達には影響力3が必要。派閥工作で人脈を作ろう）。'};
 state.ap -= 1;
 let message = '';
 const person = targetId? findPerson(state, targetId): null;
@@ -195,6 +199,19 @@ const recovery = Math.round(25 * (0.4 + state.supply / 100 * 0.6));
 state.unit.condition = clamp(state.unit.condition + recovery, 0, 100);
 state.supply = clamp(state.supply - 3, 0, 100);
 message = '機体の整備が進み、状態が' + recovery + '回復した。' + (recovery < 25? '（補給不足で回復量が減っている）': '');
+break;
+}
+case 'procure': {
+state.money -= 30;
+const supplyBefore = state.supply;
+if (state.faction === 'zeon') {
+state.influence = clamp(state.influence - 3, 0, 100);
+state.supply = clamp(state.supply + randInt(state, 7, 11), 0, 100);
+message = 'ツテをたどって補給をかき集めた。補給が' + (state.supply - supplyBefore) + '回復した（資金-30・影響力-3）。補給線は細い。';
+} else {
+state.supply = clamp(state.supply + randInt(state, 12, 18), 0, 100);
+message = '補給部隊から物資が届いた。補給が' + (state.supply - supplyBefore) + '回復した（資金-30）。';
+}
 break;
 }
 case 'faction': {

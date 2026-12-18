@@ -343,4 +343,79 @@ test('生成イラストのUI配線がある（ビジュアル強化）', () => 
   }
 });
 
+test('補給調達で補給が回復する（連邦は資金のみ・回復量が大きい）', () => {
+  const s = G.createState({ faction: 'fed', seed: 11 });
+  s.supply = 50; s.money = 100;
+  const r = G.dailyAction(s, 'procure');
+  assert.equal(r.ok, true);
+  assert.equal(s.money, 70);
+  assert.ok(s.supply >= 62 && s.supply <= 68, '連邦の回復量は12〜18: ' + s.supply);
+  assert.equal(s.ap, 2);
+});
+
+test('補給調達はジオンだと影響力も消費し回復量が小さい（陣営差）', () => {
+  const z = G.createState({ faction: 'zeon', seed: 11 });
+  z.supply = 30; z.money = 100; z.influence = 10;
+  const r = G.dailyAction(z, 'procure');
+  assert.equal(r.ok, true);
+  assert.equal(z.money, 70);
+  assert.equal(z.influence, 7);
+  assert.ok(z.supply >= 37 && z.supply <= 41, 'ジオンの回復量は7〜11: ' + z.supply);
+  // 同条件の連邦より回復量が小さい
+  const f = G.createState({ faction: 'fed', seed: 11 });
+  f.supply = 30; f.money = 100;
+  G.dailyAction(f, 'procure');
+  assert.ok(f.supply > z.supply);
+});
+
+test('補給調達の前提条件が不足するとAPも資源も消費しない', () => {
+  // 資金不足
+  const poor = G.createState({ faction: 'fed', seed: 5 });
+  poor.supply = 10; poor.money = 29;
+  const r1 = G.dailyAction(poor, 'procure');
+  assert.equal(r1.ok, false); assert.equal(poor.ap, 3); assert.equal(poor.money, 29); assert.equal(poor.supply, 10);
+  // ジオンの影響力不足
+  const z = G.createState({ faction: 'zeon', seed: 5 });
+  z.supply = 10; z.money = 100; z.influence = 2;
+  const r2 = G.dailyAction(z, 'procure');
+  assert.equal(r2.ok, false); assert.equal(z.ap, 3); assert.equal(z.money, 100); assert.equal(z.influence, 2); assert.equal(z.supply, 10);
+  // 補給満タン
+  const full = G.createState({ faction: 'fed', seed: 5 });
+  full.supply = 100; full.money = 100;
+  const r3 = G.dailyAction(full, 'procure');
+  assert.equal(r3.ok, false); assert.equal(full.ap, 3); assert.equal(full.money, 100);
+});
+
+test('ジオンでも補給を回復できる手段がある（月次で減っても立て直せる）', () => {
+  // ジオンは月次で補給が必ず減る仕様のため、調達で回復できることを通しで固定する
+  const s = G.createState({ faction: 'zeon', seed: 21 });
+  s.money = 200; s.influence = 30;
+  const start = s.supply;
+  // 出撃をこなして月を進める（月次で補給が減る）
+  G.resolveEncounter(s, 'front');
+  G.advanceMonth(s);
+  assert.ok(s.supply < start, '月次でジオンの補給は減る: ' + start + ' -> ' + s.supply);
+  s.money = 200; s.influence = 30;
+  const before = s.supply;
+  const r = G.dailyAction(s, 'procure');
+  assert.equal(r.ok, true);
+  assert.ok(s.supply > before, '調達で補給が回復する: ' + before + ' -> ' + s.supply);
+  // セーブ形式は壊れていない
+  assert.deepEqual(G.validateSave(s), []);
+});
+
+test('補給調達の境界: ジオンは影響力ちょうど3で実行でき、上限では実回復量を表示する', () => {
+  // 影響力ちょうど3（コストと同値）で実行でき、影響力は0になる
+  const z = G.createState({ faction: 'zeon', seed: 9 });
+  z.supply = 50; z.money = 100; z.influence = 3;
+  const rz = G.dailyAction(z, 'procure');
+  assert.equal(rz.ok, true); assert.equal(z.influence, 0);
+  // 補給98から調達すると100で頭打ちになり、メッセージの回復量は実回復量（2）と一致する
+  const f = G.createState({ faction: 'fed', seed: 9 });
+  f.supply = 98; f.money = 100;
+  const rf = G.dailyAction(f, 'procure');
+  assert.equal(rf.ok, true); assert.equal(f.supply, 100);
+  assert.ok(rf.message.includes('補給が2回復した'), '実回復量を表示する: ' + rf.message);
+});
+
 console.log('All', passed, 'tests passed');
