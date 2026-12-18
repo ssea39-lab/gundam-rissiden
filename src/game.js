@@ -719,6 +719,7 @@ if (typeof document !== 'undefined') {
     };
     $('save-manual').onclick=()=>{ const slot=Number($('slot-select').value); if(needsSaveConfirm(listSaves(),'overwrite',slot) && !window.confirm('スロット'+slot+'には既存のセーブがあります。上書きしますか？')) return; saveToSlot(slot); renderAll(); $('message').textContent='手動セーブした。'; };
     $('back-title').onclick=()=>{ autosave(); state=null; battle=null; showTitle(); };
+    document.querySelectorAll('img[data-asset]').forEach(img=>{ const src=window.GAME_ASSETS?window.GAME_ASSETS[img.getAttribute('data-asset')]:null; if(src){ img.src=src; img.classList.add('on'); } });
     showTitle();
   });
 }

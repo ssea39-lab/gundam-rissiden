@@ -10,6 +10,7 @@
 <header><h1>宇宙世紀立志伝 試作版</h1><p>一兵卒から身を起こす、一年戦争の人生・出世シミュレーション（再現実装）</p></header>
 <main>
 <section id="title-screen">
+  <img class="asset-img key-visual" data-asset="keyVisual" alt="格納庫で巨大な人型機動兵器を見上げる一兵卒のイラスト">
   <h2>入隊する</h2>
   <label>名前 <input id="player-name" maxlength="20" placeholder="名もなき兵士"></label>
   <label>陣営 <select id="faction"><option value="fed">地球連邦軍</option><option value="zeon">ジオン軍</option></select></label>
@@ -23,13 +24,16 @@
 </section>
 <section id="game-screen" style="display:none">
   <div id="status"></div>
+  <img class="asset-img scene-banner" data-asset="bridge" alt="宇宙戦艦の艦橋から見た地球と星空のイラスト">
   <h3>戦況報告</h3><p id="war-report"></p>
   <p id="message" role="status"></p>
   <h3>日常行動（月3回）</h3>
   <label>相手 <select id="person-select"></select></label>
   <label>進路磨きの方向 <select id="career-select"><option value="special">特殊部隊</option><option value="captain">艦長</option><option value="politician">政治家</option></select></label>
   <div id="daily-actions" class="actions"></div>
+  <img class="asset-img scene-banner" data-asset="lounge" alt="宇宙コロニーのラウンジから見た緑の大地のイラスト">
   <h3>仲間</h3><div id="people"></div>
+  <img class="asset-img scene-banner" data-asset="hangar" alt="人型機動兵器の格納庫のイラスト">
   <h3>出撃</h3><div id="mission"></div><div id="battle"></div>
   <div id="career-box"></div>
   <h3>セーブ</h3>
@@ -40,6 +44,7 @@
   <h3>記録</h3><div id="log"></div>
 </section>
 </main>
+<script src="assets.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
