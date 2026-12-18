@@ -124,7 +124,13 @@ test('戦術SLGオートは能力で勝敗が変わる', () => {
     assert.equal(ws.history, 0);
     assert.ok(rw.result.damage > rs.result.damage);
   }
-  // 両陣営で同一結果にならない（中堅・最終決戦）
+  // 中堅・最終決戦: 移動規則の統一（案1）後の仕様で再定義（2026-12-18）。
+  // 旧仕様では「中堅ジオンは連邦と違う結果（敗北）になる」ことを陣営非対称として
+  // 固定していたが、それはオートの直進移動が自機を敵全員の射程へ運ぶ不具合に
+  // 起因する結果だったため、仕様変更に伴い期待値を改めた。
+  // 新仕様: オートの移動規則は手動操作と同一（autoMoveBestCell）。中堅の自機は
+  // 両陣営とも最終決戦に勝利できる。能力による勝敗の差（強い自機は勝利・
+  // 弱い自機は敗北）は上のループで引き続き固定する。
   function mid(faction) {
     const s = G.createState({ faction, seed: 42 });
     s.monthIdx = 15;
@@ -132,10 +138,17 @@ test('戦術SLGオートは能力で勝敗が変わる', () => {
     s.unit = G.unitFor(faction, 15, 4, 10); s.supply = 60; s.morale = 60;
     return s;
   }
-  const fm = mid('fed'); const fmr = G.tacticalAuto(fm, G.createTactical(fm));
-  const zm = mid('zeon'); const zmr = G.tacticalAuto(zm, G.createTactical(zm));
+  const fm = mid('fed'); const fmb = G.createTactical(fm); const fmr = G.tacticalAuto(fm, fmb);
+  const zm = mid('zeon'); const zmb = G.createTactical(zm); const zmr = G.tacticalAuto(zm, zmb);
   assert.equal(fmr.result.outcome, 'victory');
-  assert.notEqual(zmr.result.outcome, fmr.result.outcome);
+  assert.equal(zmr.result.outcome, 'victory', 'zeon mid should win under unified auto-move rule');
+  assert.ok(zm.history > 0);
+  // 回帰固定: タイブレーク（同点時は走査順 x昇順→y昇順で最初のマス）の挙動を固定する。
+  // 移動規則や走査順を変えると自機の最終位置が変わるため、変更時はこの期待値も見直すこと。
+  const fp = fmb.units.find(u => u.id === 'player');
+  const zp = zmb.units.find(u => u.id === 'player');
+  assert.equal(fp.x + ',' + fp.y, '4,3', 'fed mid final position (tie-break scan order)');
+  assert.equal(zp.x + ',' + zp.y, '4,3', 'zeon mid final position (tie-break scan order)');
 });
 
 test('手動プレイの行動済み制限と敵ターン', () => {

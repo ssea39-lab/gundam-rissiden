@@ -400,6 +400,25 @@ for (const u of battle.units) { u.moved=false; u.acted=false; }
 battle.log.push('ターン'+battle.turn+'開始。');
 return {ok:true};
 }
+function autoMoveBestCell(battle, u, target) {
+/* オート戦闘の移動規則（仕様）: 手動操作の移動規則と同一にする。
+   移動範囲内（md>0 かつ md<=u.move）の空きマスの中から、標的までの距離（nd）が
+   現在より小さくなるマスを選び、その中で nd が最小のマスへ直接移動する。
+   同点（nd が等しいマスが複数）の場合はタイブレークとして走査順
+   （x 昇順→y 昇順）で最初に見つかったマスを採用する。この走査順は仕様として
+   固定し、回帰テスト（tests/logic.test.mjs）で挙動を固定する。
+   設計意図: 旧来の直進移動（stepToward）は自機を敵全員の射程が重なる位置まで
+   運び、オートだけが理不尽に集中砲火を受けるため、手動と同じ規則へ統一した。 */
+const d = dist(u, target);
+let best = null, bestD = d;
+for (let x = 0; x < battle.w; x++) for (let y = 0; y < battle.h; y++) {
+const nd = Math.abs(x - target.x) + Math.abs(y - target.y);
+const md = Math.abs(x - u.x) + Math.abs(y - u.y);
+if (md > 0 && md <= u.move && nd < bestD && cellFree(battle, x, y)) { best = { x, y }; bestD = nd; }
+}
+if (best) { u.x = best.x; u.y = best.y; return true; }
+return false;
+}
 function tacticalAuto(state, battle) {
 let guard=0;
 while(!battle.finished && guard<30){
@@ -409,7 +428,7 @@ if(battle.finished) break;
 const foes=battle.units.filter(v=>v.side==='enemy'&&v.hp>0).sort((a,b)=>dist(u,a)-dist(u,b));
 if(!foes.length) break;
 const target=foes[0];
-if(dist(u,target)>u.range){ moveToward(battle,u,target); u.moved=true; }
+if(dist(u,target)>u.range){ autoMoveBestCell(battle,u,target); u.moved=true; }
 if(dist(u,target)<=u.range && target.hp>0){ u.acted=true; dealDamage(battle,u,target); checkTacticalEnd(battle); }
 }
 if(!battle.finished) tacticalEndTurn(battle);
