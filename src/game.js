@@ -317,8 +317,10 @@ const playerMove = state.unit.speed >= 60? 3: 2;
 const allyHp = Math.round(30 + state.unit.power * 0.45);
 const allyAtk = Math.round(8 + state.unit.power * 0.18);
 const m = state.monthIdx;
-const enemyHp = Math.round(28 + m * 1.2);
-const enemyAtk = Math.round(8 + m * 0.5);
+let enemyHp = Math.round((28 + m * 1.2) * 1.1); /* 敵強度バリアントE6: E4（HP1.1倍・攻撃+1）を土台に、連邦プレイ時の相手だけ月次で増える追加強化 */
+let enemyAtk = Math.round(8 + m * 0.5) + 1;
+/* E6追加分: 連邦の相手は後半ほど強い精鋭という想定で、HP倍率は月次比例（m3:×1.06→m15:×1.30）、攻撃は月7で+1・月11以降+2 */
+if (state.faction === 'fed') { enemyHp = Math.round(enemyHp * (1 + 0.02 * m)); enemyAtk += (m >= 11 ? 2 : (m >= 7 ? 1 : 0)); }
 const units = [
 { id:'player', side:'ally', x:1, y:3, hp:playerHp, maxHp:playerHp, atk:playerAtk, move:playerMove, range:2, name:state.name, moved:false, acted:false},
 { id:'ally1', side:'ally', x:0, y:2, hp:allyHp, maxHp:allyHp, atk:allyAtk, move:2, range:2, name:'僚機', moved:false, acted:false},

@@ -145,10 +145,31 @@ test('戦術SLGオートは能力で勝敗が変わる', () => {
   assert.ok(zm.history > 0);
   // 回帰固定: タイブレーク（同点時は走査順 x昇順→y昇順で最初のマス）の挙動を固定する。
   // 移動規則や走査順を変えると自機の最終位置が変わるため、変更時はこの期待値も見直すこと。
+  // 候補C（敵強度E6）の採用（2026-12-18）で連邦側の敵が強くなり、戦闘の流れが
+  // 変わったため、連邦の最終位置の期待値を '4,3' から '3,2' へ見直した。
+  // ジオン側は敵強度が変わらないため '4,3' のまま。
   const fp = fmb.units.find(u => u.id === 'player');
   const zp = zmb.units.find(u => u.id === 'player');
-  assert.equal(fp.x + ',' + fp.y, '4,3', 'fed mid final position (tie-break scan order)');
+  assert.equal(fp.x + ',' + fp.y, '3,2', 'fed mid final position (tie-break scan order)');
   assert.equal(zp.x + ',' + zp.y, '4,3', 'zeon mid final position (tie-break scan order)');
+});
+
+test('敵強度は候補C（E6）の式で固定される', () => {
+  // 候補C（2026-12-18 片山決定）: 敵HPは一律1.1倍・敵攻撃は一律+1（E4）。
+  // さらに連邦プレイ時の相手だけ月次追加強化: HP×(1+0.02m)、攻撃は月7で+1・月11以降+2（E6）。
+  // 難易度の着地点（200シード計測）を固定するための回帰テスト。式を変える場合は
+  // proposal-b/adjust/ENEMY_LANDING_CANDIDATES.md の計測と合わせて見直すこと。
+  const expected = {
+    zeon: { 3:[35,11], 7:[40,13], 11:[45,15], 15:[51,17] },
+    fed:  { 3:[37,11], 7:[46,14], 11:[55,17], 15:[66,19] }
+  };
+  for (const f of ['zeon', 'fed']) for (const m of [3, 7, 11, 15]) {
+    const s = G.createState({ faction: f, seed: 42 });
+    s.monthIdx = m;
+    const e1 = G.createTactical(s).units.find(u => u.id === 'e1');
+    assert.equal(e1.hp, expected[f][m][0], f + ' m' + m + ' enemy hp');
+    assert.equal(e1.atk, expected[f][m][1], f + ' m' + m + ' enemy atk');
+  }
 });
 
 test('手動プレイの行動済み制限と敵ターン', () => {
