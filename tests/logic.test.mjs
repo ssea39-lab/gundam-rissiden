@@ -293,4 +293,34 @@ test('オートセーブ保護ガードの判定', () => {
   assert.equal(G.saveSlotOccupied(empty, 0), false);
 });
 
+test('能力値ラベルは全キーに日本語表示がある（Phase 1-A 項目2）', () => {
+  // セーブ形式v1の内部キーは変えず、表示ラベルだけを分離したことを固定する
+  const expected = { pilot:'操縦', shoot:'射撃', melee:'格闘', command:'指揮', wit:'知略', politics:'政治', charm:'魅力', mechanic:'整備' };
+  assert.deepEqual(G.STAT_LABELS, expected);
+  for (const faction of ['zeon', 'fed']) {
+    const s = G.createState({ name:'ラベル確認', faction, seed:7 });
+    // 状態が持つ能力キー全件にラベルがあり、余分なラベルもない
+    assert.deepEqual(Object.keys(G.STAT_LABELS).sort(), Object.keys(s.stats).sort());
+  }
+});
+
+test('出撃警告と出撃済み表示のUI配線がある（Phase 1-A 項目1）', () => {
+  // UI描画はブラウザ側コードのため、ソース上の配線を回帰として固定する（実表示は画面確認で別途検証）
+  const src = require('node:fs').readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  assert.ok(src.includes("state.missionDone||(battle&&!battle.finished)?'（出撃済み）'"), '行動残りに（出撃済み）を付ける（戦術SLG進行中も含む）');
+  assert.ok(src.includes('class="sortie-warning"'), '警告帯のクラスを使う');
+  assert.ok(src.includes('先に出撃すると、今月の日常行動は終了します'), '警告帯の文言がある');
+  assert.ok(src.includes('class="sortie-note"'), '残り0回の案内クラスを使う');
+  // 戦術SLG進行中（再開表示）は警告帯を出さない
+  assert.ok(src.includes('state.missionDone || (battle && !battle.finished) ||'), '警告帯の抑制条件に進行中バトルを含む');
+  // 確認ダイアログは局面戦闘と戦術SLG開始の両方に配線される
+  const confirmCount = (src.match(/window\.confirm\('出撃しますか？ 残りの日常行動/g) || []).length;
+  assert.equal(confirmCount, 2);
+  // 戦術SLGの確認は新規開始時のみ（再開時は確認しない）で、AP残りがあるときだけ出す
+  assert.ok(src.includes('(!battle||battle.finished) && state.ap>0'), '戦術SLG確認の条件（新規開始かつAP残りあり）');
+  const css = require('node:fs').readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.sortie-warning{'), '警告帯のスタイルがある');
+  assert.ok(css.includes('.sortie-note{'), '案内のスタイルがある');
+});
+
 console.log('All', passed, 'tests passed');
