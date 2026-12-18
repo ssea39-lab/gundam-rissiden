@@ -641,7 +641,18 @@ if (typeof document !== 'undefined') {
   function deleteRecord(id){ localStorage.setItem(RECORDS_KEY, JSON.stringify(listRecords().filter(r=>r.id!==id))); }
   function autosave(){ saveToSlot(0); }
   function personAvatar(p){
+    /* 生成ポートレート（assets.js）があればそれを表示し、無ければ従来のSVGアバターにフォールバックする */
+    const key='person'+String(p.id).charAt(0).toUpperCase()+String(p.id).slice(1);
+    const src=(typeof window!=='undefined'&&window.GAME_ASSETS)?window.GAME_ASSETS[key]:null;
+    if(src) return '<img class="avatar" src="'+src+'" alt="'+esc(p.name)+'のイラスト">';
     return '<svg viewBox="0 0 60 60" class="avatar" aria-hidden="true"><rect width="60" height="60" rx="10" fill="hsl('+p.hue+',45%,82%)"/><circle cx="30" cy="24" r="11" fill="#f6d7b0"/><path d="M18 22 Q30 8 42 22 L42 16 Q30 6 18 16 Z" fill="hsl('+p.hue+',40%,35%)"/><path d="M14 60 Q30 38 46 60 Z" fill="hsl('+p.hue+',50%,45%)"/></svg>';
+  }
+  /* 機体名→機体絵（assets.js）の対応。量産型モビルスーツ（改）は連邦量産型の絵を共用する */
+  const UNIT_ART = { '量産型モビルスーツ':'unitZeon1', '改良型モビルスーツ':'unitZeon2', '高機動モビルスーツ':'unitZeon3', '61式戦車（訓練仕様）':'unitFedTank', '戦闘機・支援車両混成':'unitFedAir', '量産型モビルスーツ（連邦）':'unitFedMs', '量産型モビルスーツ（改）':'unitFedMs', '試作型モビルスーツ':'unitFedProto' };
+  function unitArtImg(unit){
+    const key=UNIT_ART[unit.name];
+    const src=(key&&typeof window!=='undefined'&&window.GAME_ASSETS)?window.GAME_ASSETS[key]:null;
+    return src? '<img class="unit-art" src="'+src+'" alt="'+esc(unit.name)+'のイラスト">': '';
   }
   function renderSaves(el){
     el.innerHTML=listSaves().map(s=> s.empty
@@ -667,7 +678,7 @@ if (typeof document !== 'undefined') {
       +'<span>機体：'+esc(state.unit.name)+' 状態'+state.unit.condition+'</span><span>補給：'+state.supply+' 好感：'+state.favor+' 影響力：'+state.influence+'</span></div>'
       +'<div class="stats">'+Object.entries(state.stats).map(([k,v])=>'<span>'+(STAT_LABELS[k]||k)+'：'+v+'</span>').join(' ')+'</div>'
       +'<div>進路適性 特殊:'+state.career.special+' 艦長:'+state.career.captain+' 政治:'+state.career.politician+(state.flags.careerPath?' / 選択済:'+esc(state.assignment):'')+'</div>'
-      +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+'</div>';
+      +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+unitArtImg(state.unit)+'</div>';
     $('war-report').textContent=warReport(state);
     $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em></div></div>').join('');
     $('person-select').innerHTML=state.people.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');

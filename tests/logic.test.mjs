@@ -343,6 +343,32 @@ test('生成イラストのUI配線がある（ビジュアル強化）', () => 
   }
 });
 
+test('キャラ絵と機体絵のUI配線がある（ビジュアル更新2）', () => {
+  // 人物ポートレート8名と機体絵7種（Leonardo AI生成、assets.js のデータURI）を表示する配線を固定する
+  const assets = require('node:fs').readFileSync(new URL('../src/assets.js', import.meta.url), 'utf8');
+  for (const key of ['personF1', 'personF2', 'personF3', 'personF4', 'personZ1', 'personZ2', 'personZ3', 'personZ4', 'unitZeon1', 'unitZeon2', 'unitZeon3', 'unitFedTank', 'unitFedAir', 'unitFedMs', 'unitFedProto']) {
+    assert.ok(assets.includes(key + ": 'data:image/jpeg;base64,"), 'assets.js に ' + key + ' のデータURIがある');
+  }
+  const src = require('node:fs').readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  // 人物: personAvatar が GAME_ASSETS のポートレートを優先し、SVGへフォールバックする
+  assert.ok(src.includes("window.GAME_ASSETS[key]"), 'personAvatar がポートレートを参照する');
+  assert.ok(src.includes('viewBox="0 0 60 60"'), 'SVGアバターのフォールバックが残っている');
+  // 機体: unitFor が返す全機体名が UNIT_ART に対応付いている
+  assert.ok(src.includes('UNIT_ART'), 'UNIT_ART の対応表がある');
+  for (const faction of ['fed', 'zeon']) {
+    for (let m = 0; m <= 15; m++) {
+      for (const rankIdx of [0, 4]) {
+        const u = G.unitFor(faction, m, rankIdx, 10);
+        assert.ok(src.includes("'" + u.name + "':"), 'UNIT_ART に ' + u.name + ' の対応がある');
+      }
+    }
+  }
+  assert.ok(src.includes('unitArtImg(state.unit)'), 'ステータス表示に機体絵が配線されている');
+  const css = require('node:fs').readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.unit-art{'), '機体絵のスタイルがある');
+  assert.ok(css.includes('img.avatar{'), 'ポートレート表示のスタイルがある');
+});
+
 test('補給調達で補給が回復する（連邦は資金のみ・回復量が大きい）', () => {
   const s = G.createState({ faction: 'fed', seed: 11 });
   s.supply = 50; s.money = 100;
