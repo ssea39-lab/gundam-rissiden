@@ -269,11 +269,11 @@ const tactical = TACTICAL_MONTHS.includes(state.monthIdx);
 return {
 kind: tactical? 'tactical': 'encounter',
 opName: op? op.name: null,
-title: tactical? '大作戦「' + op.name + '」': '通常任務',
+title: tactical? (op? '大作戦「' + op.name + '」': '大作戦'): '通常任務',
 dateLabel: monthLabel(state.monthIdx),
 situation: warReport(state),
 required: true,
-requiredText: '必須の出撃（終えないと翌月へ進めない）',
+requiredText: state.monthIdx >= FINAL_MONTH? '必須の出撃（終えないと終戦を迎えられない）': '必須の出撃（終えないと翌月へ進めない）',
 historyBonus: op? op.history: 0,
 unitName: state.unit.name,
 unitCondition: state.unit.condition,
@@ -421,7 +421,7 @@ function tacticalRangeInfo(battle, unitId) {
    移動可能マスは tacticalMove と同じ判定（マンハッタン距離 <= move、かつ占有されていない空きマス）、
    攻撃範囲・攻撃可能対象は tacticalAttack と同じ判定（マンハッタン距離 <= range）で算出する。 */
 const u = battle.units.find(v=>v.id===unitId);
-if (!u || u.hp<=0) return { unit:null, moveCells:[], attackCells:[], targets:[] };
+if (!u || u.hp<=0 || battle.finished || u.side!=='ally') return { unit:null, moveCells:[], attackCells:[], targets:[] };
 const moveCells=[], attackCells=[], targets=[];
 for (let y=0;y<battle.h;y++) for (let x=0;x<battle.w;x++) {
 const d = Math.abs(x-u.x)+Math.abs(y-u.y);
@@ -703,7 +703,7 @@ if (typeof document !== 'undefined') {
     el.innerHTML=listSaves().map(s=> s.empty
       ? '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：空</span></div>'
       : '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：'+esc(s.name||'破損')+' / '+esc(s.date||'')+' / '+esc(s.rank||'')+'</span><button data-load="'+s.slot+'">読込</button>'+'<button data-del="'+s.slot+'">削除</button>'+'</div>').join('');
-    el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{ const s=loadFromSlot(Number(b.dataset.load)); if(s){ state=s; battle=null; showGame(); }});
+    el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{ const s=loadFromSlot(Number(b.dataset.load)); if(s){ state=s; battle=null; selectedPersonId=null; showGame(); }});
     el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ const slot=Number(b.dataset.del); if(needsSaveConfirm(listSaves(),'delete',slot) && !window.confirm('オートセーブ（スロット0）を削除します。現在の人生の自動保存が消えます。よろしいですか？')) return; localStorage.removeItem(SAVE_PREFIX+slot); renderAll(); });
   }
   function renderRecords(el){
@@ -734,10 +734,12 @@ if (typeof document !== 'undefined') {
     $('war-report').textContent=warReport(state);
     $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em></div></div>').join('');
     /* 話す相手の選択はコンボボックスではなく、ポートレートのカードをタップして選ぶ形にする。
-       ポートレートが無い人物は personAvatar のSVGフォールバックがそのままカードに出る。 */
-    if(!state.people.some(p=>p.id===selectedPersonId)) selectedPersonId = state.people.length? state.people[0].id: null;
-    $('person-picker').innerHTML=state.people.map(p=>'<button type="button" class="person-card'+(p.id===selectedPersonId?' sel':'')+'" data-person="'+esc(p.id)+'"'+(p.alive?'':' disabled')+'>'+personAvatar(p)+'<span class="person-card-name">'+esc(p.name)+'</span><span class="person-card-role">'+esc(p.role)+(p.alive?'':'（戦死）')+'</span></button>').join('');
-    $('person-picker').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{ selectedPersonId=b.dataset.person; renderAll(); });
+       ポートレートが無い人物は personAvatar のSVGフォールバックがそのままカードに出る。
+       選択の保持は「生存している人物」だけを対象にし、戦死者が選ばれたまま日常行動でAPを無駄にしない。 */
+    if(!state.people.some(p=>p.id===selectedPersonId && p.alive)) { const firstAlive=state.people.find(p=>p.alive); selectedPersonId = firstAlive? firstAlive.id: null; }
+    $('person-picker').innerHTML=state.people.map(p=>'<button type="button" class="person-card'+(p.id===selectedPersonId?' sel':'')+'" data-person="'+esc(p.id)+'"'+(p.alive?'':' disabled')+'>'+personAvatar(p)+'<span class="person-card-name">'+esc(p.name)+'</span><span class="person-card-role">'+esc(p.role)+(p.alive?'':'（戦死）')+'</span><span class="person-card-role">信頼'+p.trust+' 好感'+p.affection+(state.loverId===p.id?' ♥恋人':'')+'</span></button>').join('');
+    /* 選択変更はカードの枠表示だけを切り替える（全体再描画でフォーカスを失わないため） */
+    $('person-picker').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{ selectedPersonId=b.dataset.person; $('person-picker').querySelectorAll('.person-card').forEach(c=>c.classList.toggle('sel', c.dataset.person===selectedPersonId)); });
     $('daily-actions').innerHTML=DAILY_ACTIONS.map(a=>'<button data-action="'+a.id+'" '+(state.phase!=='daily'||state.ap<=0||battle?'disabled':'')+'>'+a.name+'<small>'+a.desc+'</small></button>').join('');
     $('daily-actions').querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
       let target=selectedPersonId;
@@ -800,9 +802,14 @@ if (typeof document !== 'undefined') {
     }
     const unitInfo= su? '<p class="unit-info">選択中：'+esc(su.name)+' HP'+su.hp+'/'+su.maxHp+' 移動力'+su.move+' 射程'+su.range+'マス'+(su.moved?' 移動済み':'')+(su.acted?' 攻撃済み':'')+'</p>'
       +'<p class="legend">盤面の色：<span class="lg-movable">■</span>移動可能範囲 <span class="lg-inrange">■</span>攻撃範囲（射程'+su.range+'マス以内） <span class="lg-target">■</span>攻撃できる敵</p>': '';
+    /* 案内文はユニットの行動状態に合わせる（移動済みなのに「マスで移動」と出して誤解させないため） */
+    const helpText= !su? '<p>自軍ユニットを選んでください。</p>'
+      : su.acted? '<p>このユニットは行動済み。別の自軍ユニットを選ぶか、ターン終了を押してください。</p>'
+      : su.moved? '<p>移動は済んでいる。攻撃できる敵（赤枠）をクリックで攻撃。</p>'
+      : '<p>自軍ユニットを選んで、青い空きマスで移動、攻撃できる敵（赤枠）をクリックで攻撃。</p>';
     $('battle').innerHTML='<h3>戦術SLG（'+battle.w+'x'+battle.h+'）ターン'+battle.turn+'</h3><div class="board" style="grid-template-columns:repeat('+battle.w+',1fr)">'+cells+'</div>'
       + unitInfo
-      +'<p>自軍ユニットを選んで、色の付いた空きマスで移動、攻撃できる敵（赤枠）をクリックで攻撃。</p>'
+      + helpText
       +'<button id="auto-btn">オートで決着</button> <button id="endturn-btn">ターン終了（敵ターン）</button> <button id="finish-btn">現在の戦況で終了（撤退）</button>'
       +'<div class="battle-log">'+battle.log.slice(-12).map(esc).join('<br>')+'</div>';
     $('battle').querySelectorAll('.cell').forEach(c=>c.onclick=()=>{
@@ -823,10 +830,10 @@ if (typeof document !== 'undefined') {
     $('new-game').onclick=()=>{
       if(needsSaveConfirm(listSaves(),'new-game',0) && !window.confirm('オートセーブ（スロット0）に既存の人生があります。新しい人生を始めると上書きされます。よろしいですか？')) return;
       state=createState({ name:$('player-name').value, faction:$('faction').value, origin:$('origin').value, motive:$('motive').value, specialty:$('specialty').value, color:$('color').value, seed:Date.now()>>>0 });
-      battle=null; autosave(); showGame();
+      battle=null; selectedPersonId=null; autosave(); showGame();
     };
     $('save-manual').onclick=()=>{ const slot=Number($('slot-select').value); if(needsSaveConfirm(listSaves(),'overwrite',slot) && !window.confirm('スロット'+slot+'には既存のセーブがあります。上書きしますか？')) return; saveToSlot(slot); renderAll(); $('message').textContent='手動セーブした。'; };
-    $('back-title').onclick=()=>{ autosave(); state=null; battle=null; showTitle(); };
+    $('back-title').onclick=()=>{ autosave(); state=null; battle=null; selectedPersonId=null; showTitle(); };
     document.querySelectorAll('img[data-asset]').forEach(img=>{ const src=window.GAME_ASSETS?window.GAME_ASSETS[img.getAttribute('data-asset')]:null; if(src){ img.src=src; img.classList.add('on'); } });
     showTitle();
   });

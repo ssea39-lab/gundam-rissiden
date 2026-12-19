@@ -458,10 +458,11 @@ test('任務ブリーフィングは既存データだけから生成される�
   assert.equal(b3.kind, 'tactical'); assert.equal(b3.opName, 'ルウム戦役');
   assert.equal(b3.historyBonus, G.MAJOR_OPS[3].history);
   assert.ok(b3.title.includes('ルウム戦役'));
-  // 最終決戦（monthIdx 15）
+  // 最終決戦（monthIdx 15）: 翌月ではなく終戦へ進むため、必須の文言もそれに合わせる
   s.monthIdx = 15;
   const b15 = G.missionBriefing(s);
   assert.equal(b15.kind, 'tactical'); assert.equal(b15.opName, '最終決戦'); assert.equal(b15.historyBonus, 12);
+  assert.ok(b15.requiredText.includes('終戦を迎えられない'), '最終月は終戦の文言になる: ' + b15.requiredText);
 });
 
 test('戦術SLGの範囲算出は移動・攻撃ルールと一致する（UI改善・範囲表示）', () => {
@@ -496,6 +497,15 @@ test('戦術SLGの範囲算出は移動・攻撃ルールと一致する（UI改
   assert.equal(G.tacticalAttack(battle, 'player', 'e1').ok, true);
   // 存在しないユニット・撃破済みユニットは空の結果
   assert.equal(G.tacticalRangeInfo(battle, 'nope').unit, null);
+  // 敵ユニット・終了済み戦闘・撃破済みユニットも空の結果（tacticalMove/Attack が扱わない対象は範囲を出さない）
+  assert.equal(G.tacticalRangeInfo(battle, 'e2').unit, null);
+  const dead = JSON.parse(JSON.stringify(battle));
+  dead.units.find(u => u.id === 'player').hp = 0;
+  assert.equal(G.tacticalRangeInfo(dead, 'player').unit, null);
+  const fin = JSON.parse(JSON.stringify(battle));
+  fin.finished = true;
+  const finInfo = G.tacticalRangeInfo(fin, 'player');
+  assert.equal(finInfo.unit, null); assert.deepEqual(finInfo.moveCells, []); assert.deepEqual(finInfo.targets, []);
 });
 
 test('UI改善5点の配線がある（片山テストプレイ指摘 2026-12-19）', () => {
