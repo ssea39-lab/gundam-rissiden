@@ -72,6 +72,12 @@ return (rankIdx >= 4 || (sorties || 0) >= 10)
 ? { name:'試作型モビルスーツ', kind:'MS', power:100, armor:80, speed:84, condition:100}
 : { name:'量産型モビルスーツ（改）', kind:'MS', power:92, armor:74, speed:70, condition:100};
 }
+/* 機体名のベース名。専用カラー塗装や新型機受領で unit.name には「（○○の専用機）」の
+   サフィックスが付くが、機体絵の対応表はベース名で引く（サフィックス付きだと絵が引けず消える不具合の修正）。
+   表示名そのものは変えず、照合用に末尾のサフィックスだけを取り除く。 */
+function unitBaseName(name) {
+return String(name || '').replace(/（[^）]*の専用機）$/, '');
+}
 function createPeople(faction) {
 return PEOPLE_TEMPLATES[faction].map(p => ({
 id:p.id, name:p.name, role:p.role, desc:p.desc, trust:10, affection:5, rivalry:5,
@@ -360,6 +366,24 @@ addLog(state, state.name + 'は戦場で命を落とした。', 'life');
 }
 return result;
 }
+function fmtBonus(v) { const r = Math.round(v * 100) / 100; return (r > 0? '+': '') + String(r); }
+function encounterChoices(state) {
+/* 出撃方針の選択肢と説明（表示専用・純粋関数）。数値は resolveEncounter の実装そのものから生成し、
+   説明と実際の計算が食い違わないようにする。
+   - front: ボーナスなし、リスク増減なし
+   - flank: ボーナス = 知略×0.2、リスク+5（被ダメージが増える）
+   - support: ボーナス = 指揮×0.25、リスク-5（被ダメージが減る）
+   - retreat: 必ず撤退扱い（勝利なし）、功績2、被害は最大12に抑えられる
+   勝利時は功績8＋撃破数×3、敗北時は功績3（resolveEncounter の仕様）。 */
+const flankBonus = state.stats.wit * 0.2;
+const supportBonus = state.stats.command * 0.25;
+return [
+{ id:'front', name:'正面から交戦', bonus:0, desc:'追加ボーナスなし。戦闘力そのままで敵と勝負する。勝利で功績8＋撃破数×3、敗北でも功績3。'},
+{ id:'flank', name:'側面から奇襲', bonus:flankBonus, desc:'知略×0.2＝'+fmtBonus(flankBonus)+'のボーナスで勝ちやすくなる（スコアが上がる分、被害も減る）。その分深く踏み込むため、同じスコア同士で比べると被害は+5相当増える。'},
+{ id:'support', name:'味方を援護', bonus:supportBonus, desc:'指揮×0.25＝'+fmtBonus(supportBonus)+'のボーナス。味方と連携して戦うため、同じスコア同士で比べると被害は-5相当減る（スコア上昇でも被害は減る）。'},
+{ id:'retreat', name:'撤退を判断', bonus:-10, desc:'勝利にはならない代わりに、被害を最大12に抑えて戦線を離れる。功績は2だけ入る。'}
+];
+}
 function resolveEncounter(state, choiceId) {
 if (state.phase === 'ended' || state.phase === 'dead') return { ok:false, message:'人生は終わっている。'};
 if (state.missionDone) return { ok:false, message:'今月の出撃は完了している。'};
@@ -555,6 +579,38 @@ summary:(MAJOR_OPS[state.monthIdx]?MAJOR_OPS[state.monthIdx].name:'大作戦')+'
 applyCombatResult(state,result);
 return {ok:true,result};
 }
+function careerInfo(state) {
+/* 進路選択の表示情報（表示専用・純粋関数）。内容は chooseCareer / determineEnding / 日常行動の実装に基づく。
+   現行仕様の事実:
+   - 進路は monthIdx>=10（終盤）から選べる。適性・階級・実績などの追加条件はなく、進路磨きは必須ではない（polishNeeded は全進路 false）。
+   - 選ぶと配属名が変わり、エンディングの基礎名がその進路で確定する（determineEnding は flags.careerPath を優先）。
+   - 選択は一度きり（UI では選択後に選択肢が出ない）。これが実質のデメリット。
+   - 選ばずに終戦すると、最も高い適性の進路がエンディングに反映される（determineEnding のフォールバック）。
+   - 適性は「進路磨き」で+2（関連能力も+2）。艦長適性は「勉強」でも+1、政治家適性は「派閥工作」でも+1。 */
+const defs = [
+{ id:'special', name:'特殊部隊', assignment:'特殊部隊', ending:'特殊部隊のエース', statKey:'pilot',
+  polish:'進路磨き（特殊部隊）1回で適性+2・操縦+2。磨きは任意で、しなくても進路は選べる'},
+{ id:'captain', name:'艦長', assignment:'艦長候補', ending:'艦長への道', statKey:'command',
+  polish:'進路磨き（艦長）1回で適性+2・指揮+2。「勉強」でも艦長適性+1（知略・指揮も上がる）。磨きは任意'},
+{ id:'politician', name:'政治家', assignment:'政治工作班', ending:'政界への一歩', statKey:'politics',
+  polish:'進路磨き（政治家）1回で適性+2・政治+2。「派閥工作」でも政治家適性+1（政治・好感・影響力も上がる。ジオンは補給-2）。磨きは任意'}
+];
+return {
+available: state.monthIdx >= 10,
+chosen: state.flags.careerPath || null,
+note:'進路は終盤（'+monthLabel(10)+'以降）に一度だけ選べる。適性・階級などの追加条件はなく、進路磨きは必須ではない。選ばずに終戦すると、最も高い適性の進路がエンディングに反映される。',
+paths: defs.map(d => ({
+id: d.id, name: d.name, assignment: d.assignment, ending: d.ending,
+aptitude: state.career[d.id] || 0,
+statLabel: STAT_LABELS[d.statKey], statValue: state.stats[d.statKey],
+requirement: '終盤（'+monthLabel(10)+'以降）に選択可能。適性・階級などの追加条件なし',
+merit: '配属が「' + d.assignment + '」になり、エンディングが「' + d.ending + '」方向で確定する',
+demerit: '一度選ぶと他の進路へは変更できない',
+polish: d.polish,
+polishNeeded: false
+}))
+};
+}
 function chooseCareer(state, path) {
 if (!['special','captain','politician'].includes(path)) return {ok:false,message:'不明な進路。'};
 if (state.phase === 'dead' || state.phase === 'ended') return {ok:false,message:'人生は終わっている。'};
@@ -700,7 +756,7 @@ const errors=validateSave(obj);
 if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
 return obj;
 }
-const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,missionBriefing,missionDebrief,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,normalizeRecords,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,missionBriefing,missionDebrief,combatPower,encounterChoices,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,unitBaseName,normalizeRecords,careerInfo,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
 if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
 
 /* ===== ブラウザUI（Nodeでは実行しない） ===== */
@@ -766,10 +822,15 @@ if (typeof document !== 'undefined') {
   }
   /* 機体名→機体絵（assets.js）の対応。量産型モビルスーツ（改）は連邦量産型の絵を共用する */
   const UNIT_ART = { '量産型モビルスーツ':'unitZeon1', '改良型モビルスーツ':'unitZeon2', '高機動モビルスーツ':'unitZeon3', '61式戦車（訓練仕様）':'unitFedTank', '戦闘機・支援車両混成':'unitFedAir', '量産型モビルスーツ（連邦）':'unitFedMs', '量産型モビルスーツ（改）':'unitFedMs', '試作型モビルスーツ':'unitFedProto' };
-  function unitArtImg(unit){
-    const key=UNIT_ART[unit.name];
+  function unitArtImg(unit, painted, colorValue){
+    /* 機体絵はベース名で引く。専用カラー塗装で unit.name に「（○○の専用機）」が付いても
+       絵が消えないようにするため（片山指摘 2026-12-19 第3弾・項目2）。
+       塗装は絵の差し替えではなく、パーソナルカラーの枠色を絵に重ねて色味を反映する。 */
+    const key=UNIT_ART[unitBaseName(unit.name)];
     const src=(key&&typeof window!=='undefined'&&window.GAME_ASSETS)?window.GAME_ASSETS[key]:null;
-    return src? '<img class="unit-art" src="'+src+'" alt="'+esc(unit.name)+'のイラスト">': '';
+    if(!src) return '';
+    return '<img class="unit-art'+(painted?' painted':'')+'" src="'+src+'" alt="'+esc(unit.name)+'のイラスト"'
+      +(painted&&colorValue?' style="outline:3px solid '+esc(colorValue)+';outline-offset:-3px"':'')+'>';
   }
   function renderSaves(el){
     el.innerHTML=listSaves().map(s=> s.empty
@@ -804,7 +865,7 @@ if (typeof document !== 'undefined') {
       +'</div>'
       +'<div class="stats">'+Object.entries(state.stats).map(([k,v])=>'<span>'+(STAT_LABELS[k]||k)+'：'+v+'</span>').join(' ')+'</div>'
       +'<div>進路適性 特殊:'+state.career.special+' 艦長:'+state.career.captain+' 政治:'+state.career.politician+(state.flags.careerPath?' / 選択済:'+esc(state.assignment):'')+'</div>'
-      +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+unitArtImg(state.unit)+'</div>';
+      +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：<span class="color-chip" style="background:'+esc(state.color)+'"></span>'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+unitArtImg(state.unit, state.customPaint, state.color)+'</div>';
     $('war-report').textContent=warReport(state);
     $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em></div></div>').join('');
     /* 話す相手の選択はコンボボックスではなく、ポートレートのカードをタップして選ぶ形にする。
@@ -870,11 +931,14 @@ if (typeof document !== 'undefined') {
       : state.phase==='ended' ? '<p>終戦。エピローグ：'+esc(state.endingTitle||'')+'</p>'
       : state.missionDone ? debriefHtml+'<button id="next-month" class="next-month-btn">'+(db && db.finalMonth? '終戦へ進む': '翌月へ進む')+'</button>'
       : isTactical ? sortieWarning+briefingHtml+'<button id="start-tactical">戦術SLG開始</button>'
-      : sortieWarning+briefingHtml+'<p>方針を選んで出撃。</p><button data-choice="front">正面から交戦</button><button data-choice="flank">側面から奇襲</button><button data-choice="support">味方を援護</button><button data-choice="retreat">撤退を判断</button>';
+      : sortieWarning+briefingHtml+'<p>方針を選んで出撃。</p>'+encounterChoices(state).map(c=>'<button data-choice="'+c.id+'">'+esc(c.name)+'<small>'+esc(c.desc)+'</small></button>').join('');
     $('mission').querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{ if(state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; const r=resolveEncounter(state,b.dataset.choice); $('message').textContent=r.ok?r.result.summary:r.message; afterMission(); });
     const nm=$('next-month'); if(nm) nm.onclick=()=>{ const r=advanceMonth(state); lastFeedback=null; $('message').textContent=r.message; if(r.record) addRecord(r.record); autosave(); renderAll(); };
     const st=$('start-tactical'); if(st){ st.textContent=battle&&!battle.finished?'戦術SLG再開':'戦術SLG開始'; st.onclick=()=>{ if((!battle||battle.finished) && state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; if(!battle||battle.finished){ battle=createTactical(state); selectedUnit='player'; } renderBattle(); }; }
-    $('career-box').innerHTML= state.monthIdx>=10 && !state.flags.careerPath ? '<p>進路分岐：</p><button data-career="special">特殊部隊</button><button data-career="captain">艦長</button><button data-career="politician">政治家</button>' : '';
+    /* 進路分岐: 条件・現在の適性・メリット/デメリット・磨きの要否を careerInfo（実装準拠）から表示する。
+       適性が条件ではないこと（磨きは必須ではない）もここで明示する（片山指摘 2026-12-19 第3弾・項目4/5）。 */
+    const ci=careerInfo(state);
+    $('career-box').innerHTML= ci.available && !ci.chosen && state.phase!=='dead' && state.phase!=='ended' ? '<h3>進路分岐</h3><p class="career-note">'+esc(ci.note)+'</p>'+ci.paths.map(p=>'<div class="career-card"><button data-career="'+p.id+'">'+esc(p.name)+'に進む</button><p>条件：'+esc(p.requirement)+'</p><p>現在の適性：'+p.aptitude+'（関連能力 '+esc(p.statLabel)+'：'+p.statValue+'）</p><p>メリット：'+esc(p.merit)+'</p><p>デメリット：'+esc(p.demerit)+'</p><p>磨き：'+esc(p.polish)+'</p></div>').join('') : '';
     $('career-box').querySelectorAll('[data-career]').forEach(b=>b.onclick=()=>{ const r=chooseCareer(state,b.dataset.career); $('message').textContent=r.message; autosave(); renderAll(); });
     $('log').innerHTML=state.log.slice(-40).reverse().map(l=>'<div>['+esc(l.date)+'] '+esc(l.text)+'</div>').join('');
     /* 人生記録は普段は折りたたんでおく（出撃直後に不用意に目に入らないようにするため）。
