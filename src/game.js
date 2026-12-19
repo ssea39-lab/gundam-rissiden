@@ -155,11 +155,13 @@ const person = targetId? findPerson(state, targetId): null;
 switch (actionId) {
 case 'training': {
 const gain = randInt(state, 2, 4);
+const pilotBefore = state.stats.pilot;
 state.stats.pilot = clamp(state.stats.pilot + gain, 0, 100);
 state.stats.shoot = clamp(state.stats.shoot + randInt(state, 1, 3), 0, 100);
 state.stats.melee = clamp(state.stats.melee + randInt(state, 1, 3), 0, 100);
 state.fatigue = clamp(state.fatigue + 12, 0, 100);
-message = '訓練で操縦が' + gain + '上がった。';
+/* メッセージの数値は上限クランプ後の実変化量にする（フィードバックの変化チップと食い違わないため） */
+message = '訓練で操縦が' + (state.stats.pilot - pilotBefore) + '上がった。';
 break;
 }
 case 'study': {
@@ -196,9 +198,11 @@ break;
 case 'maintenance': {
 state.stats.mechanic = clamp(state.stats.mechanic + randInt(state, 1, 3), 0, 100);
 const recovery = Math.round(25 * (0.4 + state.supply / 100 * 0.6));
+const conditionBefore = state.unit.condition;
 state.unit.condition = clamp(state.unit.condition + recovery, 0, 100);
 state.supply = clamp(state.supply - 3, 0, 100);
-message = '機体の整備が進み、状態が' + recovery + '回復した。' + (recovery < 25? '（補給不足で回復量が減っている）': '');
+/* メッセージの数値は上限クランプ後の実回復量にする（フィードバックの変化チップと食い違わないため） */
+message = '機体の整備が進み、状態が' + (state.unit.condition - conditionBefore) + '回復した。' + (recovery < 25? '（補給不足で回復量が減っている）': '');
 break;
 }
 case 'procure': {
@@ -280,6 +284,36 @@ unitCondition: state.unit.condition,
 supply: state.supply
 };
 }
+function missionDebrief(state) {
+/* 出撃後デブリーフィング（表示専用・純粋関数）。state.lastResult と現在の state だけから生成し、
+   無い情報は作らない。古いセーブの lastResult には historyGain / newMedals が無いため 0 / [] で受ける。
+   - 資金収入は applyCombatResult の仕様（功績×2）どおり
+   - 昇進は result.promoted、勲章は result.newMedals（checkPromotion が今回追加した分だけ）を使う */
+const r = state.lastResult;
+if (!r) return null;
+const op = MAJOR_OPS[state.monthIdx] || null;
+const dead = state.phase === 'dead';
+const outcome = dead? 'dead': (r.outcome || (r.victory? 'victory': 'defeat'));
+return {
+outcome,
+outcomeLabel: dead? '戦死': (outcome === 'victory'? '勝利': (outcome === 'retreat'? '撤退': '敗北')),
+title: (op? '大作戦「' + op.name + '」': '通常任務') + ' デブリーフィング',
+dateLabel: monthLabel(state.monthIdx),
+summary: r.summary || '',
+kills: r.kills || 0,
+merit: r.merit || 0,
+moneyGain: (r.merit || 0) * 2,
+damage: r.damage || 0,
+unitDamage: r.unitDamage || 0,
+historyGain: r.historyGain || 0,
+history: state.history,
+promoted: !!r.promoted,
+rank: rankName(state),
+newMedals: Array.isArray(r.newMedals)? r.newMedals.slice(): [],
+dead,
+finalMonth: state.monthIdx >= FINAL_MONTH
+};
+}
 function combatPower(state) {
 const s = state.stats;
 const conditionFactor = 0.5 + state.unit.condition / 200;
@@ -302,6 +336,9 @@ state.fatigue = clamp(state.fatigue + 15, 0, 100);
 state.money += result.merit * 2;
 state.warScore = clamp(state.warScore + (result.victory? 4: -3), -100, 100);
 const op = MAJOR_OPS[state.monthIdx];
+/* デブリーフィング表示用の内訳（表示専用。戦闘ルールは変えない）。増加量はクランプ後の実差分で確定させる */
+const historyBefore = state.history;
+result.historyGain = 0;
 if (op && result.victory) {
 state.history = clamp(state.history + op.history, 0, 100);
 addLog(state, op.name + 'で戦果を挙げ、歴史の流れがわずかに変わった（改変度+' + op.history + '）。', 'history');
@@ -310,8 +347,11 @@ if (result.damage >= 25) state.injury = clamp(state.injury + 20, 0, 100);
 state.missionDone = true;
 state.lastResult = result;
 state.phase = 'result';
+const medalsBefore = state.medals.length;
 const promoted = checkPromotion(state);
 result.promoted = promoted;
+result.newMedals = state.medals.slice(medalsBefore);
+result.historyGain = state.history - historyBefore;
 addLog(state, result.summary, 'combat');
 if (state.hp <= 0) {
 state.phase = 'dead';
@@ -337,7 +377,7 @@ const merit = choiceId === 'retreat'? 2: (victory? 8 + kills * 3: 3);
 let damage = clamp(Math.round(20 - score * 0.4 + risk + randInt(state, -5, 8)), 0, 60);
 if (choiceId === 'retreat') damage = clamp(damage, 0, 12);
 const result = {
-victory, kills, merit, damage, unitDamage: clamp(damage + randInt(state, 0, 10), 0, 70),
+victory, outcome: choiceId === 'retreat'? 'retreat': (victory? 'victory': 'defeat'), kills, merit, damage, unitDamage: clamp(damage + randInt(state, 0, 10), 0, 70),
 summary: label + '。' + (victory? '敵を退け、撃破' + kills + '。': (choiceId === 'retreat'? '被害を抑えて撤退した。': '苦戦し、戦線を離れた。')) + ' 被害' + damage + '。'
 };
 applyCombatResult(state, result);
@@ -368,7 +408,10 @@ const units = [
 { id:'e2', side:'enemy', x:7, y:3, hp:enemyHp, maxHp:enemyHp, atk:enemyAtk, move:2, range:2, name:'敵機B', moved:false, acted:false},
 { id:'e3', side:'enemy', x:6, y:4, hp:Math.max(20, enemyHp - 5), maxHp:Math.max(20, enemyHp - 5), atk:Math.max(6, enemyAtk - 1), move:2, range:1, name:'敵機C', moved:false, acted:false}
 ];
-return { w:W, h:H, units, turn:1, selected:'player', finished:false, victory:false, outcome:null, rng: state.rng >>> 0, log:['戦術SLG開始。']};
+/* 戦場種別は作戦名からの表示分類（ルウム戦役・最終決戦=宇宙、地球降下作戦の余波・オデッサ攻防=地表）。
+   盤面の背景表示専用で、戦闘ルールには使わない。 */
+const field = (m === 7 || m === 11)? 'ground': 'space';
+return { w:W, h:H, units, turn:1, selected:'player', finished:false, victory:false, outcome:null, field, rng: state.rng >>> 0, log:['戦術SLG開始。']};
 }
 function dist(a,b){ return Math.abs(a.x-b.x)+Math.abs(a.y-b.y);}
 function cellFree(battle, x, y) {
@@ -657,7 +700,7 @@ const errors=validateSave(obj);
 if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
 return obj;
 }
-const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,missionBriefing,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,normalizeRecords,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,missionBriefing,missionDebrief,combatPower,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,normalizeRecords,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
 if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
 
 /* ===== ブラウザUI（Nodeでは実行しない） ===== */
@@ -668,6 +711,7 @@ if (typeof document !== 'undefined') {
   let battle = null;
   let selectedUnit = 'player';
   let selectedPersonId = null;
+  let lastFeedback = null;
   const $ = id => document.getElementById(id);
   function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   /* パラメータのバー表示。数値も併記する。色は「良さ」で決める: 50以上=緑(ok)、25以上=黄(warn)、未満=赤(bad)。
@@ -677,6 +721,34 @@ if (typeof document !== 'undefined') {
     const level = invert? 100 - v: v;
     const cls = level >= 50? 'ok': (level >= 25? 'warn': 'bad');
     return '<div class="meter"><span class="meter-label">'+label+'</span><span class="bar"><i class="'+cls+'" style="width:'+v+'%"></i></span><span class="meter-val">'+v+'</span></div>';
+  }
+  /* 日常行動の結果フィードバック用: 実行前後の state 差分から「何が変わったか」を組み立てる（表示専用）。
+     ロジック側の戻り値には手を入れず UI 側で差分を取るため、セーブ形式・ルールに影響しない。 */
+  function actionSnapshot(){
+    if(!state) return null;
+    return { hp:state.hp, injury:state.injury, fatigue:state.fatigue, morale:state.morale, supply:state.supply,
+      money:state.money, influence:state.influence, favor:state.favor, condition:state.unit.condition,
+      stats:Object.assign({}, state.stats), career:Object.assign({}, state.career),
+      people: state.people.map(p=>({ id:p.id, name:p.name, trust:p.trust, affection:p.affection })) };
+  }
+  function actionChanges(before){
+    if(!before || !state) return [];
+    const out=[];
+    const num=(label, b, a)=>{ const d=a-b; if(d) out.push(label+(d>0?'+':'')+d); };
+    for(const k of Object.keys(state.stats)) num(STAT_LABELS[k]||k, before.stats[k]||0, state.stats[k]);
+    num('体力', before.hp, state.hp); num('負傷', before.injury, state.injury); num('疲労', before.fatigue, state.fatigue);
+    num('士気', before.morale, state.morale); num('補給', before.supply, state.supply); num('機体状態', before.condition, state.unit.condition);
+    num('資金', before.money, state.money); num('影響力', before.influence, state.influence); num('好感', before.favor, state.favor);
+    const careerLabels={ special:'特殊部隊適性', captain:'艦長適性', politician:'政治家適性' };
+    for(const k of Object.keys(careerLabels)) num(careerLabels[k], before.career[k]||0, state.career[k]||0);
+    for(const bp of before.people){
+      const p=findPerson(state, bp.id); if(!p) continue;
+      const d=[];
+      if(p.trust!==bp.trust) d.push('信頼'+(p.trust-bp.trust>0?'+':'')+(p.trust-bp.trust));
+      if(p.affection!==bp.affection) d.push('好感'+(p.affection-bp.affection>0?'+':'')+(p.affection-bp.affection));
+      if(d.length) out.push(p.name+'：'+d.join(' '));
+    }
+    return out;
   }
   function saveToSlot(slot){ if(!state) return; localStorage.setItem(SAVE_PREFIX+slot, serializeState(state)); }
   function loadFromSlot(slot){ const raw=localStorage.getItem(SAVE_PREFIX+slot); if(!raw) return null; try{ return parseState(raw);}catch(e){ alert(e.message); return null; } }
@@ -703,7 +775,7 @@ if (typeof document !== 'undefined') {
     el.innerHTML=listSaves().map(s=> s.empty
       ? '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：空</span></div>'
       : '<div class="save-row"><span>スロット'+s.slot+(s.slot===0?'（オート）':'')+'：'+esc(s.name||'破損')+' / '+esc(s.date||'')+' / '+esc(s.rank||'')+'</span><button data-load="'+s.slot+'">読込</button>'+'<button data-del="'+s.slot+'">削除</button>'+'</div>').join('');
-    el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{ const s=loadFromSlot(Number(b.dataset.load)); if(s){ state=s; battle=null; selectedPersonId=null; showGame(); }});
+    el.querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{ const s=loadFromSlot(Number(b.dataset.load)); if(s){ state=s; battle=null; selectedPersonId=null; lastFeedback=null; closeFolds(); showGame(); }});
     el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ const slot=Number(b.dataset.del); if(needsSaveConfirm(listSaves(),'delete',slot) && !window.confirm('オートセーブ（スロット0）を削除します。現在の人生の自動保存が消えます。よろしいですか？')) return; localStorage.removeItem(SAVE_PREFIX+slot); renderAll(); });
   }
   function renderRecords(el){
@@ -711,6 +783,8 @@ if (typeof document !== 'undefined') {
     el.innerHTML=recs.length? recs.map(r=>'<div class="record"><strong>'+esc(r.name)+'</strong>（'+esc(r.faction==='zeon'?'ジオン':'連邦')+'）'+esc(r.endingTitle)+'<br>'+esc(r.date)+' / '+esc(r.rank)+' / 功績'+r.merit+' 撃破'+r.kills+' 出撃'+r.sorties+' 歴史改変'+r.history+'<details><summary>年表</summary>'+(r.timeline||[]).map(t=>'<div>'+esc(t.date)+'：'+esc(t.text)+'</div>').join('')+'</details><button data-delrec="'+esc(r.id)+'">記録を削除</button></div>').join('') : '<p>人生記録はまだない。</p>';
     el.querySelectorAll('[data-delrec]').forEach(b=>b.onclick=()=>{ deleteRecord(b.dataset.delrec); renderAll(); });
   }
+  /* 折りたたみを初期状態（閉）へ戻す。戦死・終戦で自動で開いた人生記録が、次の人生へ持ち越されないため */
+  function closeFolds(){ const rf=$('records-fold'); if(rf) rf.open=false; const sf=$('save-fold'); if(sf) sf.open=false; }
   function showTitle(){ $('title-screen').style.display='block'; $('game-screen').style.display='none'; renderSaves($('title-saves')); renderRecords($('title-records')); }
   function showGame(){ $('title-screen').style.display='none'; $('game-screen').style.display='block'; renderAll(); }
   function renderAll(){
@@ -741,11 +815,26 @@ if (typeof document !== 'undefined') {
     /* 選択変更はカードの枠表示だけを切り替える（全体再描画でフォーカスを失わないため） */
     $('person-picker').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{ selectedPersonId=b.dataset.person; $('person-picker').querySelectorAll('.person-card').forEach(c=>c.classList.toggle('sel', c.dataset.person===selectedPersonId)); });
     $('daily-actions').innerHTML=DAILY_ACTIONS.map(a=>'<button data-action="'+a.id+'" '+(state.phase!=='daily'||state.ap<=0||battle?'disabled':'')+'>'+a.name+'<small>'+a.desc+'</small></button>').join('');
+    /* 日常行動の結果は、行動ボタンのすぐ下のフィードバック欄に強調表示する。
+       成功時はメッセージ＋パラメータ変化のチップ＋行動残りを出し、失敗時（資源不足など）は
+       理由を警告色で出す。上の #message だけではタップ位置から離れて気づけないため。 */
+    const fbEl=$('action-feedback');
+    if(fbEl){
+      /* フラッシュアニメーションは行動直後の描画だけ（fresh）。再描画のたびに光り直さないため */
+      fbEl.innerHTML= lastFeedback? '<div class="feedback '+(lastFeedback.ok?'ok':'ng')+(lastFeedback.fresh?' fresh':'')+'" role="status"><p class="feedback-msg">'+(lastFeedback.ok?'✔ 行動した：':'✖ 行動できなかった：')+esc(lastFeedback.message)+'</p>'
+        +(lastFeedback.changes && lastFeedback.changes.length? '<p class="feedback-changes">'+lastFeedback.changes.map(c=>'<span class="chip">'+esc(c)+'</span>').join('')+'</p>': '')
+        +(lastFeedback.ok? '<p class="feedback-ap">今月の行動残り：'+state.ap+'回（この行動は下の「記録」にも残っている）</p>': '')
+        +'</div>': '';
+      if(lastFeedback) lastFeedback.fresh=false;
+    }
     $('daily-actions').querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
       let target=selectedPersonId;
       if(b.dataset.action==='career') target=$('career-select').value;
+      const before=actionSnapshot();
       const r=dailyAction(state,b.dataset.action,target);
-      $('message').textContent=r.message; autosave(); renderAll();
+      lastFeedback={ ok:r.ok, message:r.message, changes: r.ok? actionChanges(before): [], fresh:true };
+      autosave(); renderAll();
+      const fb=$('action-feedback'); if(fb) fb.scrollIntoView({ block:'nearest' });
     });
     const isTactical=TACTICAL_MONTHS.includes(state.monthIdx);
     /* 出撃先行時の警告帯: 出撃するとその月の日常行動は終了する仕様を、出撃前に常時見える形で知らせる。
@@ -761,24 +850,46 @@ if (typeof document !== 'undefined') {
       +'<p>戦況：'+esc(bf.situation)+'</p>'
       +(bf.historyBonus? '<p>位置づけ：この大作戦で勝利すると、歴史改変度が+'+bf.historyBonus+'する。</p>': '<p>位置づけ：通常任務。戦果は功績と戦況に反映される。</p>')
       +'<p>自軍：'+esc(bf.unitName)+'（機体状態'+bf.unitCondition+'）／補給'+bf.supply+'</p></div>';
-    $('mission').innerHTML= state.phase==='dead' ? '<p>戦死した。人生記録を確認しよう。</p>'
+    /* 出撃後デブリーフィング: 戦果・損害・変化を1枚にまとめ、ここから「翌月へ」ボタンへ誘導する。
+       内容は missionDebrief（lastResult と現在の state からのみ生成）に委ね、ここでは表示だけを行う。
+       結果だけを唐突に出さず、人生記録など下の要素へ視線が流れないよう、このパネルが結果表示の中心になる。 */
+    const db = state.missionDone? missionDebrief(state): null;
+    const debriefHtml = db? '<div class="debrief" id="debrief"><h4>'+esc(db.title)+'（'+esc(db.dateLabel)+'）</h4>'
+      +'<p class="debrief-outcome '+db.outcome+'">'+esc(db.outcomeLabel)+'</p>'
+      +'<p>'+esc(db.summary)+'</p>'
+      +'<ul class="debrief-list">'
+      +'<li>戦果：撃破'+db.kills+'／功績+'+db.merit+'／資金+'+db.moneyGain+'</li>'
+      +'<li>損害：体力-'+db.damage+'／機体状態-'+db.unitDamage+'</li>'
+      +(db.historyGain? '<li>歴史改変度 +'+db.historyGain+'（現在'+db.history+'）</li>': '')
+      +(db.promoted? '<li>昇進：'+esc(db.rank)+'に昇進した</li>': '')
+      + db.newMedals.map(m=>'<li>勲章「'+esc(m)+'」を授与された</li>').join('')
+      +'</ul>'
+      +(db.dead? '<p class="debrief-dead">戦死した。この人生は下の「人生記録」に残る。</p>': '')
+      +'</div>': '';
+    $('mission').innerHTML= state.phase==='dead' ? (debriefHtml || '<p>戦死した。人生記録を確認しよう。</p>')
       : state.phase==='ended' ? '<p>終戦。エピローグ：'+esc(state.endingTitle||'')+'</p>'
-      : state.missionDone ? '<p>今月の出撃完了：'+esc(state.lastResult?state.lastResult.summary:'')+'</p><button id="next-month">翌月へ進む</button>'
+      : state.missionDone ? debriefHtml+'<button id="next-month" class="next-month-btn">'+(db && db.finalMonth? '終戦へ進む': '翌月へ進む')+'</button>'
       : isTactical ? sortieWarning+briefingHtml+'<button id="start-tactical">戦術SLG開始</button>'
       : sortieWarning+briefingHtml+'<p>方針を選んで出撃。</p><button data-choice="front">正面から交戦</button><button data-choice="flank">側面から奇襲</button><button data-choice="support">味方を援護</button><button data-choice="retreat">撤退を判断</button>';
     $('mission').querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{ if(state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; const r=resolveEncounter(state,b.dataset.choice); $('message').textContent=r.ok?r.result.summary:r.message; afterMission(); });
-    const nm=$('next-month'); if(nm) nm.onclick=()=>{ const r=advanceMonth(state); $('message').textContent=r.message; if(r.record) addRecord(r.record); autosave(); renderAll(); };
+    const nm=$('next-month'); if(nm) nm.onclick=()=>{ const r=advanceMonth(state); lastFeedback=null; $('message').textContent=r.message; if(r.record) addRecord(r.record); autosave(); renderAll(); };
     const st=$('start-tactical'); if(st){ st.textContent=battle&&!battle.finished?'戦術SLG再開':'戦術SLG開始'; st.onclick=()=>{ if((!battle||battle.finished) && state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; if(!battle||battle.finished){ battle=createTactical(state); selectedUnit='player'; } renderBattle(); }; }
     $('career-box').innerHTML= state.monthIdx>=10 && !state.flags.careerPath ? '<p>進路分岐：</p><button data-career="special">特殊部隊</button><button data-career="captain">艦長</button><button data-career="politician">政治家</button>' : '';
     $('career-box').querySelectorAll('[data-career]').forEach(b=>b.onclick=()=>{ const r=chooseCareer(state,b.dataset.career); $('message').textContent=r.message; autosave(); renderAll(); });
     $('log').innerHTML=state.log.slice(-40).reverse().map(l=>'<div>['+esc(l.date)+'] '+esc(l.text)+'</div>').join('');
+    /* 人生記録は普段は折りたたんでおく（出撃直後に不用意に目に入らないようにするため）。
+       戦死・終戦のときだけ自動で開き、記録を確認する導線を残す。 */
+    const rf=$('records-fold'); if(rf && (state.phase==='dead' || state.phase==='ended')) rf.open=true;
     renderSaves($('game-saves'));
     renderRecords($('game-records'));
     if(battle) renderBattle(); else $('battle').innerHTML='';
   }
   function afterMission(){
     if(state.phase==='dead'){ addRecord(makeRecord(state)); }
+    lastFeedback=null; /* 出撃後は日常行動フィードバックを残さない（行動残り表示が残ると行動できそうに見えるため） */
     autosave(); renderAll();
+    /* 出撃後はデブリーフィングへ視線を誘導する（人生記録など下の要素が目に入る位置まで流れないようにする） */
+    const d=$('debrief'); if(d) d.scrollIntoView({ behavior:'smooth', block:'start' });
   }
   function renderBattle(){
     if(!battle){ $('battle').innerHTML=''; return; }
@@ -795,10 +906,18 @@ if (typeof document !== 'undefined') {
       const key=x+','+y;
       let cls='cell '+(u?(u.side==='ally'?'ally':'enemy'):'');
       if(u&&u.id===selectedUnit) cls+=' sel';
+      if(u&&u.id==='player') cls+=' is-player';
       if(!u&&moveSet.has(key)) cls+=' movable';
       if(!u&&atkSet.has(key)) cls+=' inrange';
       if(u&&u.side==='enemy'&&targetSet.has(u.id)) cls+=' targetable';
-      cells+='<button class="'+cls+'" data-x="'+x+'" data-y="'+y+'" data-unit="'+(u?u.id:'')+'">'+(u?esc(u.name.slice(0,2))+'<br>'+u.hp:'')+'</button>';
+      /* コマは名前＋HPミニバー＋数値で表示し、自機には「自機」タグと金の内枠を付けて見分けやすくする */
+      const hpPct= u? clamp(Math.round(u.hp / u.maxHp * 100), 0, 100): 0;
+      cells+='<button class="'+cls+'" data-x="'+x+'" data-y="'+y+'" data-unit="'+(u?u.id:'')+'">'
+        +(u? '<span class="piece-name">'+esc(u.name.length<=3? u.name: u.name.slice(0,2))+'</span>'
+          +(u.id==='player'? '<span class="piece-tag">自機</span>': '')
+          +'<span class="piece-hp"><i style="width:'+hpPct+'%"></i></span>'
+          +'<span class="piece-num">'+u.hp+'</span>': '')
+        +'</button>';
     }
     const unitInfo= su? '<p class="unit-info">選択中：'+esc(su.name)+' HP'+su.hp+'/'+su.maxHp+' 移動力'+su.move+' 射程'+su.range+'マス'+(su.moved?' 移動済み':'')+(su.acted?' 攻撃済み':'')+'</p>'
       +'<p class="legend">盤面の色：<span class="lg-movable">■</span>移動可能範囲 <span class="lg-inrange">■</span>攻撃範囲（射程'+su.range+'マス以内） <span class="lg-target">■</span>攻撃できる敵</p>': '';
@@ -807,7 +926,12 @@ if (typeof document !== 'undefined') {
       : su.acted? '<p>このユニットは行動済み。別の自軍ユニットを選ぶか、ターン終了を押してください。</p>'
       : su.moved? '<p>移動は済んでいる。攻撃できる敵（赤枠）をクリックで攻撃。</p>'
       : '<p>自軍ユニットを選んで、青い空きマスで移動、攻撃できる敵（赤枠）をクリックで攻撃。</p>';
-    $('battle').innerHTML='<h3>戦術SLG（'+battle.w+'x'+battle.h+'）ターン'+battle.turn+'</h3><div class="board" style="grid-template-columns:repeat('+battle.w+',1fr)">'+cells+'</div>'
+    /* 盤面の背景は戦場種別（battle.field: 宇宙=星空、地表=地形）で切り替える。背景は表示専用でルールには使わない */
+    const fieldLabel= battle.field==='ground'? '地表': '宇宙';
+    const opName= (typeof MAJOR_OPS!=='undefined' && MAJOR_OPS[state.monthIdx])? MAJOR_OPS[state.monthIdx].name: '';
+    $('battle').innerHTML='<h3>戦術SLG（'+battle.w+'x'+battle.h+'）ターン'+battle.turn+'</h3>'
+      +'<p class="field-label">戦場：'+fieldLabel+(opName?'（'+esc(opName)+'）':'')+'</p>'
+      +'<div class="board field-'+battle.field+'" style="grid-template-columns:repeat('+battle.w+',1fr)">'+cells+'</div>'
       + unitInfo
       + helpText
       +'<button id="auto-btn">オートで決着</button> <button id="endturn-btn">ターン終了（敵ターン）</button> <button id="finish-btn">現在の戦況で終了（撤退）</button>'
@@ -830,10 +954,10 @@ if (typeof document !== 'undefined') {
     $('new-game').onclick=()=>{
       if(needsSaveConfirm(listSaves(),'new-game',0) && !window.confirm('オートセーブ（スロット0）に既存の人生があります。新しい人生を始めると上書きされます。よろしいですか？')) return;
       state=createState({ name:$('player-name').value, faction:$('faction').value, origin:$('origin').value, motive:$('motive').value, specialty:$('specialty').value, color:$('color').value, seed:Date.now()>>>0 });
-      battle=null; selectedPersonId=null; autosave(); showGame();
+      battle=null; selectedPersonId=null; lastFeedback=null; closeFolds(); autosave(); showGame();
     };
     $('save-manual').onclick=()=>{ const slot=Number($('slot-select').value); if(needsSaveConfirm(listSaves(),'overwrite',slot) && !window.confirm('スロット'+slot+'には既存のセーブがあります。上書きしますか？')) return; saveToSlot(slot); renderAll(); $('message').textContent='手動セーブした。'; };
-    $('back-title').onclick=()=>{ autosave(); state=null; battle=null; selectedPersonId=null; showTitle(); };
+    $('back-title').onclick=()=>{ autosave(); state=null; battle=null; selectedPersonId=null; lastFeedback=null; showTitle(); };
     document.querySelectorAll('img[data-asset]').forEach(img=>{ const src=window.GAME_ASSETS?window.GAME_ASSETS[img.getAttribute('data-asset')]:null; if(src){ img.src=src; img.classList.add('on'); } });
     showTitle();
   });

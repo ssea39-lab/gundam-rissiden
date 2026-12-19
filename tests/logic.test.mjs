@@ -542,4 +542,119 @@ test('UI改善5点の配線がある（片山テストプレイ指摘 2026-12-19
   }
 });
 
+test('デブリーフィングはlastResultと現在の状態だけから生成される（UI改善第2弾・項目3）', () => {
+  const s = G.createState({ faction: 'fed', seed: 5 });
+  assert.equal(G.missionDebrief(s), null, '出撃前はデブリーフィングなし');
+  const r = G.resolveEncounter(s, 'front');
+  const db = G.missionDebrief(s);
+  assert.equal(db.summary, r.result.summary);
+  assert.equal(db.kills, r.result.kills);
+  assert.equal(db.merit, r.result.merit);
+  assert.equal(db.moneyGain, r.result.merit * 2, '資金収入は功績×2（applyCombatResult の仕様どおり）');
+  assert.equal(db.damage, r.result.damage);
+  assert.equal(db.unitDamage, r.result.unitDamage);
+  assert.equal(db.historyGain, 0, '通常任務の月は歴史改変ボーナスなし');
+  assert.equal(db.outcome, r.result.victory ? 'victory' : 'defeat');
+  assert.deepEqual(db.newMedals, []);
+  assert.equal(db.finalMonth, false);
+  // 大作戦の月で勝利すると historyGain が MAJOR_OPS の値と一致する
+  const z = G.createState({ faction: 'zeon', seed: 42 });
+  z.monthIdx = 3;
+  for (const k in z.stats) z.stats[k] = 100;
+  z.unit = G.unitFor('zeon', 3, 7, 20); z.supply = 90; z.morale = 90;
+  const f = G.tacticalAuto(z, G.createTactical(z));
+  assert.equal(f.result.outcome, 'victory');
+  const dbz = G.missionDebrief(z);
+  assert.equal(dbz.historyGain, G.MAJOR_OPS[3].history);
+  assert.equal(dbz.outcome, 'victory');
+  assert.ok(dbz.title.includes('ルウム戦役'));
+  // 古いセーブ（historyGain / newMedals を持たない lastResult）でも落ちず 0 / [] で受ける
+  const legacy = G.createState({ seed: 5 });
+  G.resolveEncounter(legacy, 'front');
+  delete legacy.lastResult.historyGain; delete legacy.lastResult.newMedals;
+  const dbl = G.missionDebrief(legacy);
+  assert.equal(dbl.historyGain, 0);
+  assert.deepEqual(dbl.newMedals, []);
+});
+
+test('戦闘で昇進するとデブリーフィングに新階級と新規勲章が載る（UI改善第2弾・項目3）', () => {
+  const s = G.createState({ faction: 'zeon', seed: 99 });
+  s.stats.pilot = 90; s.stats.shoot = 90;
+  s.merit = 24; // 伍長（rankIdx 2・必要功績25）まであと1。どの結果でも功績+2以上で昇進する
+  const r = G.resolveEncounter(s, 'front');
+  assert.equal(r.result.promoted, true);
+  assert.ok(s.rankIdx >= 2);
+  const db = G.missionDebrief(s);
+  assert.equal(db.promoted, true);
+  assert.equal(db.rank, G.rankName(s));
+  assert.ok(db.newMedals.includes('功績章'), '今回授与された勲章だけが載る: ' + db.newMedals);
+});
+
+test('通常任務の撤退はデブリーフィングでも撤退と表示される（レビュー修正）', () => {
+  const s = G.createState({ faction: 'fed', seed: 5 });
+  const r = G.resolveEncounter(s, 'retreat');
+  assert.equal(r.result.outcome, 'retreat');
+  const db = G.missionDebrief(s);
+  assert.equal(db.outcome, 'retreat');
+  assert.equal(db.outcomeLabel, '撤退');
+  assert.ok(db.summary.includes('撤退'), '本文と見出しが矛盾しない');
+});
+
+test('訓練・整備のメッセージは上限クランプ後の実変化量と一致する（レビュー修正）', () => {
+  // 操縦100（上限）で訓練しても、メッセージは「0上がった」になり変化チップと食い違わない
+  const s = G.createState({ seed: 4 });
+  s.stats.pilot = 100;
+  const rt = G.dailyAction(s, 'training');
+  assert.equal(rt.ok, true);
+  assert.ok(rt.message.includes('操縦が0上がった'), rt.message);
+  // 機体状態100（上限）で整備しても、メッセージは「0回復した」になる
+  const t = G.createState({ seed: 4 });
+  t.unit.condition = 100; t.supply = 100;
+  const rm = G.dailyAction(t, 'maintenance');
+  assert.equal(rm.ok, true);
+  assert.ok(rm.message.includes('状態が0回復した'), rm.message);
+});
+
+test('戦術SLGの戦場種別は作戦に対応する（UI改善第2弾・項目5）', () => {
+  const fieldOf = m => { const s = G.createState({ seed: 1 }); s.monthIdx = m; return G.createTactical(s).field; };
+  assert.equal(fieldOf(3), 'space', 'ルウム戦役は宇宙');
+  assert.equal(fieldOf(7), 'ground', '地球降下作戦の余波は地表');
+  assert.equal(fieldOf(11), 'ground', 'オデッサ攻防は地表');
+  assert.equal(fieldOf(15), 'space', '最終決戦は宇宙');
+});
+
+test('UI改善第2弾の配線がある（片山テストプレイ指摘 2026-12-19 第2弾）', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  // 1. 日常行動のフィードバック（行動直下の強調表示・変化チップ・失敗理由）
+  assert.ok(html.includes('id="action-feedback"'), 'フィードバックの置き場がある');
+  assert.ok(src.includes('lastFeedback'), '直近の行動結果を保持する');
+  assert.ok(src.includes('actionChanges(before)'), '実行前後の差分から変化を組み立てる');
+  assert.ok(src.includes('class="feedback '), 'フィードバックの枠を描画する');
+  assert.ok(css.includes('.feedback.ok{') && css.includes('.feedback.ng{') && css.includes('.chip{'), '成功/失敗のスタイルとチップがある');
+  // 2+3. デブリーフィングと翌月への導線（出撃後にデブリーフィングへスクロール誘導）
+  assert.ok(src.includes('missionDebrief(state)'), 'デブリーフィングを生成して表示する');
+  assert.ok(src.includes('id="debrief"'), 'デブリーフィングのパネルがある');
+  assert.ok(src.includes('next-month-btn'), '翌月ボタンを強調表示する');
+  assert.ok(src.includes("d.scrollIntoView({ behavior:'smooth', block:'start' })"), '出撃後にデブリーフィングへ誘導する');
+  assert.ok(css.includes('.debrief{') && css.includes('.debrief-outcome.victory{'), 'デブリーフィングのスタイルがある');
+  // 4. 人生記録とセーブの折りたたみ（デフォルト閉。戦死・終戦時のみ自動で開く）
+  assert.ok(html.includes('<details id="records-fold" class="fold"><summary>人生記録</summary>'), '人生記録が折りたたみになっている');
+  assert.ok(html.includes('<details id="save-fold" class="fold"><summary>セーブ</summary>'), 'セーブが折りたたみになっている');
+  assert.ok(!html.includes('id="records-fold" class="fold" open') && !html.includes('id="save-fold" class="fold" open'), '折りたたみはデフォルト閉');
+  assert.ok(src.includes("state.phase==='dead' || state.phase==='ended'"), '戦死・終戦時に人生記録を自動で開く');
+  assert.ok(css.includes('details.fold>summary{'), '折りたたみの見出しスタイルがある');
+  // 5. 戦術SLGの見た目（戦場背景・コマのHPバー・自機タグ）
+  assert.ok(src.includes('battle.field'), '戦場種別を盤面描画に使う');
+  assert.ok(src.includes('piece-hp'), 'コマにHPミニバーを描く');
+  assert.ok(src.includes('piece-tag'), '自機タグを描く');
+  assert.ok(src.includes('u.name.length<=3? u.name: u.name.slice(0,2)'), '敵機A/B/C の識別文字まで表示する');
+  assert.ok(src.includes('lastFeedback=null; /* 出撃後は日常行動フィードバックを残さない'), '出撃後にフィードバックを消す');
+  assert.ok(src.includes('closeFolds()'), 'ロード・新規開始で折りたたみを初期状態へ戻す');
+  assert.ok(css.includes('.board.field-space{') && css.includes('.board.field-ground{'), '戦場背景のスタイルがある');
+  assert.ok(css.includes('.piece-hp{') && css.includes('.cell.is-player{'), 'コマ表示のスタイルがある');
+});
+
 console.log('All', passed, 'tests passed');

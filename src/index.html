@@ -31,18 +31,21 @@
   <p class="picker-head">話す相手（交流・恋愛の対象）</p><div id="person-picker" class="person-picker"></div>
   <label>進路磨きの方向 <select id="career-select"><option value="special">特殊部隊</option><option value="captain">艦長</option><option value="politician">政治家</option></select></label>
   <div id="daily-actions" class="actions"></div>
+  <div id="action-feedback"></div>
   <img class="asset-img scene-banner" data-asset="lounge" alt="宇宙コロニーのラウンジから見た緑の大地のイラスト">
   <h3>仲間</h3><div id="people"></div>
   <img class="asset-img scene-banner" data-asset="hangar" alt="人型機動兵器の格納庫のイラスト">
   <h3>出撃</h3><div id="mission"></div><div id="battle"></div>
   <div id="career-box"></div>
-  <h3>人生記録</h3><div id="game-records"></div>
+  <details id="records-fold" class="fold"><summary>人生記録</summary><div id="game-records"></div></details>
   <h3>記録</h3><div id="log"></div>
   <div class="save-zone">
-  <h3>セーブ</h3>
+  <details id="save-fold" class="fold"><summary>セーブ</summary>
   <label>手動スロット <select id="slot-select"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
-  <button id="save-manual">手動セーブ</button><button id="back-title">タイトルへ</button>
+  <button id="save-manual">手動セーブ</button>
   <div id="game-saves"></div>
+  </details>
+  <button id="back-title">タイトルへ</button>
   </div>
 </section>
 </main>

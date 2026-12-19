@@ -1,1 +1,37 @@
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#101722;color:#e8edf5;line-height:1.5}header,main{max-width:960px;margin:0 auto;padding:16px}h1{font-size:1.5rem}section{background:#182232;border:1px solid #2b3a52;border-radius:12px;padding:16px;margin:12px 0}label{display:block;margin:8px 0}input,select{max-width:100%;padding:8px;border-radius:8px;border:1px solid #445; background:#0d1420;color:#fff}button{padding:9px 12px;margin:4px;border-radius:9px;border:1px solid #567;background:#243650;color:#fff;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}button small{display:block;font-size:.72rem;opacity:.85}.actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px}.stats span{display:inline-block;margin:2px;padding:2px 6px;background:#0d1420;border-radius:6px}.unit-box{border:2px solid;padding:8px;border-radius:8px;margin-top:8px}.sortie-warning{background:#4a2f16;border:1px solid #d69e2e;color:#ffe9b0;padding:8px 10px;border-radius:8px;font-weight:600}.sortie-note{background:#17351f;border:1px solid #2f855a;color:#c6f6d5;padding:8px 10px;border-radius:8px}.person{display:flex;gap:10px;padding:8px;border-bottom:1px solid #2b3a52}.avatar{width:56px;height:56px;flex:0 0 56px}img.avatar{object-fit:cover;border-radius:10px}.unit-art{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:6px;margin-top:8px}.save-row,.record{padding:8px;border-bottom:1px solid #2b3a52}.board{display:grid;gap:4px;max-width:560px}.cell{min-height:52px;padding:2px;font-size:.72rem;background:#0d1420}.cell.ally{background:#1d4d2b}.cell.enemy{background:#5a1f1f}.cell.sel{outline:3px solid #ffd166}.cell.movable{background:#274b63}.cell.inrange{box-shadow:inset 0 0 0 2px #b7791f}.cell.targetable{outline:3px solid #e53e3e}.unit-info{font-weight:600}.legend{font-size:.85rem}.lg-movable{color:#5b8db8}.lg-inrange{color:#d69e2e}.lg-target{color:#e53e3e}.meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 14px;margin-top:8px}.meter{display:flex;align-items:center;gap:6px}.meter-label{flex:0 0 4.4em;font-size:.85rem}.bar{flex:1;height:10px;background:#0d1420;border:1px solid #2b3a52;border-radius:5px;overflow:hidden}.bar i{display:block;height:100%}.bar i.ok{background:#38a169}.bar i.warn{background:#d69e2e}.bar i.bad{background:#e53e3e}.meter-val{flex:0 0 2.4em;text-align:right;font-size:.85rem}.picker-head{margin:8px 0 0;font-weight:600}.person-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0}.person-card{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px}.person-card .avatar{width:64px;height:64px;flex:none}.person-card.sel{outline:3px solid #ffd166;background:#2c4468}.person-card-name{font-weight:600}.person-card-role{font-size:.75rem;opacity:.85}.briefing{background:#14273d;border:1px solid #3b5a80;border-radius:8px;padding:10px 12px;margin:8px 0}.briefing h4{margin:0 0 6px}.briefing p{margin:4px 0}.save-zone{margin-top:32px;border-top:2px solid #2b3a52;padding-top:12px}#log,#game-records{overflow-wrap:anywhere}.asset-img{display:none;width:100%;height:auto;border-radius:10px;margin:0 0 12px}.asset-img.on{display:block}.key-visual{max-height:430px;object-fit:cover}.scene-banner{height:190px;object-fit:cover}@media(max-width:560px){header,main{padding:10px}button{padding:10px}.cell{min-height:44px}.scene-banner{height:130px}.key-visual{max-height:260px}.unit-art{max-height:180px}}
+/* ===== UI改善第2弾（2026-12-19） ===== */
+.feedback{border:1px solid;border-radius:8px;padding:10px 12px;margin:10px 0}
+.feedback.fresh{animation:feedback-flash .8s ease-out}
+.feedback.ok{background:#17351f;border-color:#2f855a;color:#e6ffed}
+.feedback.ng{background:#4a1f1f;border-color:#c53030;color:#ffe3e3}
+.feedback-msg{margin:0;font-weight:600}
+.feedback-changes{margin:6px 0 0}
+.chip{display:inline-block;margin:2px 4px 2px 0;padding:1px 8px;border-radius:999px;background:#0d1420;border:1px solid #3b5a80;font-size:.82rem}
+.feedback-ap{margin:6px 0 0;font-size:.85rem;opacity:.9}
+@keyframes feedback-flash{0%{box-shadow:0 0 0 3px #ffd166}100%{box-shadow:0 0 0 0 transparent}}
+.debrief{background:#14273d;border:1px solid #3b5a80;border-radius:8px;padding:10px 12px;margin:8px 0}
+.debrief h4{margin:0 0 6px}
+.debrief-outcome{font-weight:700;font-size:1.1rem;margin:4px 0}
+.debrief-outcome.victory{color:#68d391}
+.debrief-outcome.defeat,.debrief-outcome.dead{color:#fc8181}
+.debrief-outcome.retreat{color:#fbd38d}
+.debrief-list{margin:6px 0;padding-left:1.2em}
+.debrief-dead{font-weight:600;color:#fc8181}
+.next-month-btn{background:#2f855a;border-color:#68d391;font-weight:700;padding:12px 20px}
+details.fold{margin:10px 0}
+details.fold>summary{cursor:pointer;font-size:1.17em;font-weight:700;padding:6px 0}
+.board{padding:6px;border:1px solid #2b3a52;border-radius:10px}
+.board.field-space{background-color:#050a18;background-image:radial-gradient(2px 2px at 20% 30%,#ffffff,transparent),radial-gradient(1.5px 1.5px at 70% 60%,#cfe4ff,transparent),radial-gradient(1px 1px at 40% 80%,#ffffff,transparent),radial-gradient(1.5px 1.5px at 85% 20%,#ffe9b0,transparent),radial-gradient(1px 1px at 10% 65%,#ffffff,transparent),radial-gradient(2px 2px at 55% 15%,#cfe4ff,transparent),radial-gradient(1px 1px at 90% 85%,#ffffff,transparent)}
+.board.field-ground{background-color:#2e2a1c;background-image:repeating-linear-gradient(0deg,rgba(214,178,106,.14) 0 2px,transparent 2px 26px),repeating-linear-gradient(90deg,rgba(120,160,90,.16) 0 2px,transparent 2px 26px),linear-gradient(160deg,#3d3625,#232a1a)}
+.cell{background:rgba(13,20,32,.55)}
+.cell.ally{background:rgba(29,77,43,.88)}
+.cell.enemy{background:rgba(90,31,31,.88)}
+.cell.movable{background:rgba(39,75,99,.85)}
+.cell.is-player{box-shadow:inset 0 0 0 2px #ffd166}
+.piece-name{display:block;font-weight:700;line-height:1.2}
+.piece-tag{display:inline-block;font-size:.62rem;background:#b7791f;color:#fff;border-radius:4px;padding:0 4px;margin:1px 0;line-height:1.4}
+.piece-hp{display:block;height:5px;background:rgba(0,0,0,.55);border-radius:3px;overflow:hidden;margin:2px 1px}
+.piece-hp i{display:block;height:100%;background:#68d391}
+.cell.enemy .piece-hp i{background:#fc8181}
+.piece-num{display:block;font-size:.68rem;line-height:1.2}
+.field-label{font-weight:600;margin:4px 0}
