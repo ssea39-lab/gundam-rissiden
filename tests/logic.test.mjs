@@ -172,6 +172,37 @@ test('敵強度は候補C（E6）の式で固定される', () => {
   }
 });
 
+test('改変度ゲート: 通算出撃8未満の大作戦勝利は改変度が半減する（バランス調整 2026-12-19）', () => {
+  // 純粋関数の境界: 勝利時点の通算出撃が 7 以下は半減（切り捨て）、8 以上は全額
+  const op3 = G.MAJOR_OPS[3]; // history 8
+  assert.equal(G.majorOpHistoryGain(op3, 0), 4);
+  assert.equal(G.majorOpHistoryGain(op3, 7), 4, '通算出撃7は半減');
+  assert.equal(G.majorOpHistoryGain(op3, 8), 8, '通算出撃8で全額');
+  assert.equal(G.majorOpHistoryGain(G.MAJOR_OPS[7], 7), 2, 'history 5 の半減は切り捨てで 2');
+  assert.equal(G.majorOpHistoryGain(null, 0), 0);
+  // 実戦での境界: 出撃前の sorties が 6 なら勝利時点で 7 → 半減、7 なら勝利時点で 8 → 全額
+  function winAtMonth3(sortiesBefore) {
+    const s = G.createState({ faction: 'zeon', seed: 42 });
+    s.monthIdx = 3; s.sorties = sortiesBefore;
+    for (const k in s.stats) s.stats[k] = 100;
+    s.unit = G.unitFor('zeon', 3, 7, 20); s.supply = 90; s.morale = 90;
+    const f = G.tacticalAuto(s, G.createTactical(s));
+    assert.equal(f.result.outcome, 'victory');
+    return s.history;
+  }
+  assert.equal(winAtMonth3(6), 4, '勝利時点の通算出撃7 → 改変度は半減の 4');
+  assert.equal(winAtMonth3(7), 8, '勝利時点の通算出撃8 → 改変度は全額の 8');
+  // ブリーフィング表示も同じゲートで実加算に一致する（説明と実装の一致）
+  const bLow = G.createState({ faction: 'fed', seed: 5 });
+  bLow.monthIdx = 3; // sorties 0 → 勝利時点 1 で半減
+  const bfLow = G.missionBriefing(bLow);
+  assert.equal(bfLow.historyBonus, 4); assert.equal(bfLow.historyBase, 8); assert.equal(bfLow.historyHalved, true);
+  const bHigh = G.createState({ faction: 'fed', seed: 5 });
+  bHigh.monthIdx = 3; bHigh.sorties = 7; // 勝利時点 8 で全額
+  const bfHigh = G.missionBriefing(bHigh);
+  assert.equal(bfHigh.historyBonus, 8); assert.equal(bfHigh.historyHalved, false);
+});
+
 test('手動プレイの行動済み制限と敵ターン', () => {
   const s = G.createState({ faction: 'zeon', seed: 21 });
   s.monthIdx = 3;
@@ -454,7 +485,8 @@ test('任務ブリーフィングは既存データだけから生成される�
   assert.equal(b0.dateLabel, 'U.C.0078年10月'); assert.equal(b0.situation, G.warReport(s));
   assert.equal(b0.unitName, s.unit.name); assert.equal(b0.supply, s.supply);
   // 大作戦の月（monthIdx 3）: 戦術SLG・作戦名と改変ボーナスは MAJOR_OPS の値と一致する。出撃は必須のまま
-  s.monthIdx = 3;
+  // （改変度ゲートが掛からない通算出撃で確認する。ゲートの境界は別テストで固定）
+  s.monthIdx = 3; s.sorties = 10;
   const b3 = G.missionBriefing(s);
   assert.equal(b3.kind, 'tactical'); assert.equal(b3.opName, 'ルウム戦役');
   assert.equal(b3.historyBonus, G.MAJOR_OPS[3].history);
@@ -561,8 +593,9 @@ test('デブリーフィングはlastResultと現在の状態だけから生成�
   assert.deepEqual(db.newMedals, []);
   assert.equal(db.finalMonth, false);
   // 大作戦の月で勝利すると historyGain が MAJOR_OPS の値と一致する
+  // （改変度ゲートが掛からない通算出撃で確認する。ゲートの境界は別テストで固定）
   const z = G.createState({ faction: 'zeon', seed: 42 });
-  z.monthIdx = 3;
+  z.monthIdx = 3; z.sorties = 10;
   for (const k in z.stats) z.stats[k] = 100;
   z.unit = G.unitFor('zeon', 3, 7, 20); z.supply = 90; z.morale = 90;
   const f = G.tacticalAuto(z, G.createTactical(z));
