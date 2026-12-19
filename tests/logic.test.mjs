@@ -363,7 +363,7 @@ test('キャラ絵と機体絵のUI配線がある（ビジュアル更新2）',
       }
     }
   }
-  assert.ok(src.includes('unitArtImg(state.unit)'), 'ステータス表示に機体絵が配線されている');
+  assert.ok(src.includes('unitArtImg(state.unit, state.customPaint, state.color)'), 'ステータス表示に機体絵が配線されている（第3弾で塗装色の反映引数を追加）');
   const css = require('node:fs').readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.ok(css.includes('.unit-art{'), '機体絵のスタイルがある');
   assert.ok(css.includes('img.avatar{'), 'ポートレート表示のスタイルがある');
@@ -655,6 +655,87 @@ test('UI改善第2弾の配線がある（片山テストプレイ指摘 2026-12
   assert.ok(src.includes('closeFolds()'), 'ロード・新規開始で折りたたみを初期状態へ戻す');
   assert.ok(css.includes('.board.field-space{') && css.includes('.board.field-ground{'), '戦場背景のスタイルがある');
   assert.ok(css.includes('.piece-hp{') && css.includes('.cell.is-player{'), 'コマ表示のスタイルがある');
+});
+
+test('パーソナルカラー適用後も機体絵のベース名が引ける（片山指摘 2026-12-19 第3弾・項目2）', () => {
+  const s = G.createState({ faction:'zeon', seed:2 });
+  const base = s.unit.name;
+  s.merit = 25;
+  assert.equal(G.dailyAction(s, 'paint').ok, true);
+  assert.notEqual(s.unit.name, base); // 表示名には「（○○の専用機）」が付く
+  assert.equal(G.unitBaseName(s.unit.name), base); // 絵の照合はベース名でできる
+  // 新型機受領でサフィックスが付け直されてもベース名が引ける
+  const s2 = G.createState({ faction:'zeon', seed:2 });
+  s2.customPaint = true; s2.monthIdx = 5; s2.missionDone = true;
+  G.advanceMonth(s2);
+  assert.ok(s2.unit.name.includes('の専用機'));
+  assert.equal(G.unitBaseName(s2.unit.name), '改良型モビルスーツ');
+  // サフィックスなしの名前はそのまま
+  assert.equal(G.unitBaseName('試作型モビルスーツ'), '試作型モビルスーツ');
+});
+
+test('出撃方針の説明が実装の数値と一致する（第3弾・項目3）', () => {
+  const s = G.createState({ seed:11 });
+  s.stats.wit = 40; s.stats.command = 40;
+  const cs = G.encounterChoices(s);
+  assert.deepEqual(cs.map(c => c.id), ['front', 'flank', 'support', 'retreat']);
+  const front = cs.find(c => c.id === 'front'), flank = cs.find(c => c.id === 'flank');
+  const support = cs.find(c => c.id === 'support'), retreat = cs.find(c => c.id === 'retreat');
+  assert.equal(front.bonus, 0);
+  assert.ok(Math.abs(flank.bonus - 40 * 0.2) < 1e-9, '奇襲ボーナスは知略×0.2');
+  assert.ok(Math.abs(support.bonus - 40 * 0.25) < 1e-9, '援護ボーナスは指揮×0.25');
+  assert.ok(flank.desc.includes('+8'), '奇襲の説明に現在のボーナス値が出る');
+  assert.ok(support.desc.includes('+10'), '援護の説明に現在のボーナス値が出る');
+  assert.ok(flank.desc.includes('被害'), '奇襲の説明に被害増のリスクが出る');
+  assert.ok(support.desc.includes('被害'), '援護の説明に被害減が出る');
+  assert.ok(front.desc.includes('功績8'), '正面の説明に勝利時の功績が出る');
+  assert.ok(retreat.desc.includes('功績は2') && retreat.desc.includes('最大12'), '撤退の説明に功績と被害上限が出る');
+  const s3 = G.createState({ seed:11 }); // 指揮の初期値15 → 援護ボーナスは 15×0.25=3.75
+  assert.ok(G.encounterChoices(s3).find(c => c.id === 'support').desc.includes('+3.75'), 'ボーナス表示は小数第2位まで正確（レビュー修正）');
+});
+
+test('進路情報：条件・現在の適性・磨き要否が分かる（第3弾・項目4/5）', () => {
+  const s = G.createState({ seed:11 });
+  assert.equal(G.careerInfo(s).available, false); // 序盤は選べない
+  s.monthIdx = 10; s.career.captain = 7;
+  const ci = G.careerInfo(s);
+  assert.equal(ci.available, true);
+  assert.equal(ci.paths.length, 3);
+  for (const p of ci.paths) {
+    assert.equal(p.polishNeeded, false, p.id + ' の進路磨きは必須ではない（現行仕様）');
+    assert.ok(p.requirement.includes('追加条件なし'), p.id + ' の条件表示');
+    assert.ok(p.merit.length > 0 && p.demerit.length > 0, p.id + ' のメリット/デメリット表示');
+    assert.ok(p.polish.length > 0, p.id + ' の磨き説明');
+  }
+  assert.equal(ci.paths.find(p => p.id === 'captain').aptitude, 7); // 現在の適性がそのまま出る
+  assert.ok(ci.note.includes('必須ではない'));
+  // エンディング名は determineEnding の基礎名と一致する
+  const s2 = G.createState({ seed:11 }); s2.monthIdx = 12;
+  G.chooseCareer(s2, 'politician');
+  assert.ok(G.determineEnding(s2).includes(ci.paths.find(p => p.id === 'politician').ending));
+});
+
+test('UI改善第3弾の配線がある（片山テストプレイ指摘 2026-12-19 第3弾）', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  // 1. 人生記録は記録・セーブ関連より下（DOM順: log → save-zone → records-fold）
+  const iLog = html.indexOf('id="log"'), iSave = html.indexOf('save-zone'), iRec = html.indexOf('id="records-fold"');
+  assert.ok(iLog > -1 && iSave > iLog && iRec > iSave, '人生記録が記録・セーブ関連より下にある');
+  // 2. 機体絵はベース名で引き、塗装時は色見本と色枠で色味を併記する
+  assert.ok(src.includes('UNIT_ART[unitBaseName(unit.name)]'), '機体絵をベース名で引く');
+  assert.ok(src.includes('color-chip'), 'パーソナルカラーの色見本を併記する');
+  assert.ok(src.includes("state.customPaint, state.color"), '塗装時に色を絵へ反映する');
+  assert.ok(css.includes('.color-chip{'), '色見本のスタイルがある');
+  // 3. 方針ボタンは encounterChoices の説明付きで描く
+  assert.ok(src.includes('encounterChoices(state).map'), '方針ボタンを説明付きで描画する');
+  // 4+5. 進路は careerInfo（条件・適性・メリット/デメリット・磨き）で描く
+  assert.ok(src.includes('careerInfo(state)'), '進路情報を生成して表示する');
+  assert.ok(src.includes('現在の適性'), '現在の適性を表示する');
+  assert.ok(src.includes("state.phase!=='dead' && state.phase!=='ended'"), '戦死・終戦後は進路カードを出さない（レビュー修正）');
+  assert.ok(src.includes('メリット：') && src.includes('デメリット：'), 'メリット/デメリットを表示する');
+  assert.ok(css.includes('.career-card{'), '進路カードのスタイルがある');
 });
 
 console.log('All', passed, 'tests passed');

@@ -35,3 +35,9 @@ details.fold>summary{cursor:pointer;font-size:1.17em;font-weight:700;padding:6px
 .cell.enemy .piece-hp i{background:#fc8181}
 .piece-num{display:block;font-size:.68rem;line-height:1.2}
 .field-label{font-weight:600;margin:4px 0}
+/* ===== UI改善第3弾（2026-12-19） ===== */
+.color-chip{display:inline-block;width:.95em;height:.95em;border-radius:3px;border:1px solid #8899aa;vertical-align:-.12em;margin-right:4px}
+.career-note{background:#14273d;border:1px solid #3b5a80;border-radius:8px;padding:8px 10px}
+.career-card{border:1px solid #2b3a52;border-radius:8px;padding:8px 10px;margin:8px 0;background:#141f31}
+.career-card p{margin:3px 0;font-size:.9rem}
+.career-card button{font-weight:700}
