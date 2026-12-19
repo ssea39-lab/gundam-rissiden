@@ -535,6 +535,16 @@ state.lastResult = { kind:'rear', dutyId, dutyName: duty.name, victory:false, ou
 addLog(state, '後方勤務（' + duty.name + '）：' + summary, 'daily');
 return { ok:true, result: state.lastResult };
 }
+/* 改変度ゲート（バランス調整 2026-12-19 片山決定）: 大作戦で勝利した時点で通算出撃が
+   HISTORY_GATE_SORTIES（8）未満なら、その作戦の改変度加算は半減（切り捨て）にする。
+   後方勤務中心のプレイでも大作戦全勝だけで最高称号（改変度>=25）に届いてしまう偏りを
+   直すための条件で、戦闘式には触らない。sortiesAtVictory は「勝利した時点」の通算出撃
+   （当該出撃を含む）。ブリーフィング表示もこの関数で実加算に合わせる。 */
+const HISTORY_GATE_SORTIES = 8;
+function majorOpHistoryGain(op, sortiesAtVictory) {
+if (!op) return 0;
+return sortiesAtVictory >= HISTORY_GATE_SORTIES? op.history: Math.floor(op.history / 2);
+}
 function warReport(state) {
 const op = MAJOR_OPS[state.monthIdx];
 const base = state.faction === 'zeon'
@@ -547,7 +557,9 @@ function missionBriefing(state) {
    - 任務種別: TACTICAL_MONTHS の月は大作戦（戦術SLG）、それ以外は通常任務（局面戦闘）
    - 必須/任意（決定3-A）: 大作戦の月と最終月は出撃が必須。通常月は任意で、後方勤務（rearDuty）でも
      missionDone が立ち月を進められる。命令書（太閤 #2 の統合分）として必須/任意をここで明示する。
-   - 歴史改変: 大作戦は MAJOR_OPS の history 値（勝利時の加算）だけを表示する */
+   - 歴史改変: 大作戦は MAJOR_OPS の history 値（勝利時の加算）を表示する。ただし改変度ゲート
+     （通算出撃8未満は半減）が掛かる場合は、勝利時点の通算出撃（現在の sorties + 1）で
+     計算した実加算を表示し、半減であることも historyHalved で伝える */
 const op = MAJOR_OPS[state.monthIdx] || null;
 const tactical = TACTICAL_MONTHS.includes(state.monthIdx);
 const required = tactical || state.monthIdx >= FINAL_MONTH;
@@ -562,7 +574,9 @@ requiredText: state.monthIdx >= FINAL_MONTH? '必須の出撃（終えないと�
 : required? '必須の出撃（大作戦の月は後方勤務では進めない）'
 : '任意の出撃（今月は後方勤務を選んでも翌月へ進める）',
 rearDuty: !required,
-historyBonus: op? op.history: 0,
+historyBonus: op? majorOpHistoryGain(op, state.sorties + 1): 0,
+historyBase: op? op.history: 0,
+historyHalved: !!op && (state.sorties + 1) < HISTORY_GATE_SORTIES,
 unitName: state.unit.name,
 unitCondition: state.unit.condition,
 supply: state.supply
@@ -636,8 +650,9 @@ const op = MAJOR_OPS[state.monthIdx];
 const historyBefore = state.history;
 result.historyGain = 0;
 if (op && result.victory) {
-state.history = clamp(state.history + op.history, 0, 100);
-addLog(state, op.name + 'で戦果を挙げ、歴史の流れがわずかに変わった（改変度+' + op.history + '）。', 'history');
+const gain = majorOpHistoryGain(op, state.sorties);
+state.history = clamp(state.history + gain, 0, 100);
+addLog(state, op.name + 'で戦果を挙げ、歴史の流れがわずかに変わった（改変度+' + gain + '）。' + (gain < op.history? '（通算出撃' + state.sorties + '回のため半減）': ''), 'history');
 }
 if (result.damage >= 25) state.injury = clamp(state.injury + 20, 0, 100);
 state.missionDone = true;
@@ -719,6 +734,11 @@ let enemyHp = Math.round((28 + m * 1.2) * 1.1); /* 敵強度バリアントE6: E
 let enemyAtk = Math.round(8 + m * 0.5) + 1;
 /* E6追加分: 連邦の相手は後半ほど強い精鋭という想定で、HP倍率は月次比例（m3:×1.06→m15:×1.30）、攻撃は月7で+1・月11以降+2 */
 if (state.faction === 'fed') { enemyHp = Math.round(enemyHp * (1 + 0.02 * m)); enemyAtk += (m >= 11 ? 2 : (m >= 7 ? 1 : 0)); }
+/* バランス調整（2026-12-19 片山決定）: ジオン側の相手にも、連邦側より弱い追加強化を付ける。
+   整備の実効化（PR #18）でジオン適応型の戦死が0%になった偏りを、整備士の改善を巻き戻さず
+   敵側で釣り合わせる（候補Cと同じ発想）。HP倍率は連邦側の半分（×(1+0.01m)、月15で×1.15）、
+   攻撃は月11以降+1のみ（連邦側は月7で+1・月11以降+2）。 */
+else if (state.faction === 'zeon') { enemyHp = Math.round(enemyHp * (1 + 0.01 * m)); if (m >= 11) enemyAtk += 1; }
 const units = [
 { id:'player', side:'ally', x:1, y:3, hp:playerHp, maxHp:playerHp, atk:playerAtk, move:playerMove, range:2, name:state.name, moved:false, acted:false},
 { id:'ally1', side:'ally', x:0, y:2, hp:allyHp, maxHp:allyHp, atk:allyAtk, move:2, range:2, name:'僚機', moved:false, acted:false},
@@ -1088,7 +1108,7 @@ const errors=validateSave(obj);
 if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
 return obj;
 }
-const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,REAR_DUTIES,CAREER_APTITUDE_LINE,createState,monthLabel,rankName,checkPromotion,paintUnlocked,tryEstablishLover,loverEventHint,dailyAction,rearDutyAvailable,rearDuty,warReport,missionBriefing,missionDebrief,combatPower,encounterChoices,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,unitBaseName,normalizeRecords,careerGate,careerInfo,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,HISTORY_GATE_SORTIES,majorOpHistoryGain,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,REAR_DUTIES,CAREER_APTITUDE_LINE,createState,monthLabel,rankName,checkPromotion,paintUnlocked,tryEstablishLover,loverEventHint,dailyAction,rearDutyAvailable,rearDuty,warReport,missionBriefing,missionDebrief,combatPower,encounterChoices,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,unitBaseName,normalizeRecords,careerGate,careerInfo,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
 if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
 
 /* ===== ブラウザUI（Nodeでは実行しない） ===== */
@@ -1246,7 +1266,7 @@ if (typeof document !== 'undefined') {
     const briefingHtml = '<div class="briefing"><h4>任務ブリーフィング：'+esc(bf.title)+'</h4>'
       +'<p>時期：'+esc(bf.dateLabel)+'／種別：'+(bf.kind==='tactical'?'大作戦（戦術SLG）':'通常任務（局面戦闘）')+'／'+esc(bf.requiredText)+'</p>'
       +'<p>戦況：'+esc(bf.situation)+'</p>'
-      +(bf.historyBonus? '<p>位置づけ：この大作戦で勝利すると、歴史改変度が+'+bf.historyBonus+'する。</p>': '<p>位置づけ：通常任務。戦果は功績と戦況に反映される。</p>')
+      +(bf.historyBonus? '<p>位置づけ：この大作戦で勝利すると、歴史改変度が+'+bf.historyBonus+'する。'+(bf.historyHalved? '（通算出撃が'+HISTORY_GATE_SORTIES+'回未満のため半減。通常は+'+bf.historyBase+'）': '')+'</p>': '<p>位置づけ：通常任務。戦果は功績と戦況に反映される。</p>')
       +(bf.rearDuty? '<p>命令：今月の出撃は任意。出撃の代わりに後方勤務（艦務勤務・政策補佐・休養/交流当番）を選んでも月を進められる。ただし後方勤務では功績・撃破・戦況は得られない。</p>': '<p>命令：今月は出撃が必須。後方勤務では月を進められない。</p>')
       +'<p>自軍：'+esc(bf.unitName)+'（機体状態'+bf.unitCondition+'）／補給'+bf.supply+'</p></div>';
     /* 後方勤務の選択肢（決定3-A）: 通常月だけ、出撃エリアに並べて出す。大作戦月・最終月は出さない */
