@@ -35,16 +35,16 @@ const COLORS = [
 ];
 const PEOPLE_TEMPLATES = {
 fed: [
-{ id:'f1', name:'ミナ・セラ', role:'整備班長', desc:'機体の癖を誰より知る整備の鬼。', hue:210, hair:'短い黒髪', lines:['無理な機動は整備泣かせだよ。','生きて帰れば、機体は直せる。']},
-{ id:'f2', name:'トーマ・リード', role:'小隊長', desc:'堅実な指揮で部下を帰すことにこだわる。', hue:30, hair:'茶髪', lines:['撤退も任務のうちだ。覚えておけ。','お前の判断を信じている。']},
-{ id:'f3', name:'ユキ・ハラ', role:'通信士', desc:'戦場の空気を読むのがうまい通信士。', hue:280, hair:'長い銀髪', lines:['通信が切れたら、まず落ち着いて。','あなたの声、聞こえてるよ。']},
-{ id:'f4', name:'カイ・ドラン', role:'ライバル候補', desc:'同年代のエース候補。負けず嫌い。', hue:0, hair:'赤毛', lines:['次は俺が先に落とす。','……悪くない腕だな。']}
+{ id:'f1', name:'ミナ・セラ', role:'整備班長', desc:'機体の癖を誰より知る整備の鬼。', hue:210, hair:'短い黒髪', likes:'工具', mentorStat:'mechanic', mentorApt:'special', lines:['無理な機動は整備泣かせだよ。','生きて帰れば、機体は直せる。']},
+{ id:'f2', name:'トーマ・リード', role:'小隊長', desc:'堅実な指揮で部下を帰すことにこだわる。', hue:30, hair:'茶髪', likes:'コーヒー', mentorStat:'command', mentorApt:'captain', lines:['撤退も任務のうちだ。覚えておけ。','お前の判断を信じている。']},
+{ id:'f3', name:'ユキ・ハラ', role:'通信士', desc:'戦場の空気を読むのがうまい通信士。', hue:280, hair:'長い銀髪', likes:'レコード', mentorStat:'wit', mentorApt:'captain', lines:['通信が切れたら、まず落ち着いて。','あなたの声、聞こえてるよ。']},
+{ id:'f4', name:'カイ・ドラン', role:'ライバル候補', desc:'同年代のエース候補。負けず嫌い。', hue:0, hair:'赤毛', likes:'甘い菓子', mentorStat:'pilot', mentorApt:'special', lines:['次は俺が先に落とす。','……悪くない腕だな。']}
 ],
 zeon: [
-{ id:'z1', name:'リゼ・ヴァン', role:'整備士官', desc:'補給不足の中でも機体を飛ばし続ける。', hue:120, hair:'緑がかった髪', lines:['部品は有限だ。大事に使え。','その機体、まだ戦える。']},
-{ id:'z2', name:'オルグ・ゼイン', role:'中隊長', desc:'派閥の板挟みでも部下を守る指揮官。', hue:45, hair:'金髪', lines:['政治は戦場の外でも戦いだ。','生き残ることが勝利への一歩だ。']},
-{ id:'z3', name:'セラ・ミュラー', role:'パイロット仲間', desc:'明るいが戦闘では冷静な僚機。', hue:330, hair:'桃色の髪', lines:['編隊を崩さないでね。','帰ったら一緒に食事しよう。']},
-{ id:'z4', name:'ドム・ガルシア', role:'ライバル候補', desc:'派閥の後ろ盾を持つ野心家。', hue:260, hair:'黒髪', lines:['功績は奪い合うものだ。','貴様の名、覚えたぞ。']}
+{ id:'z1', name:'リゼ・ヴァン', role:'整備士官', desc:'補給不足の中でも機体を飛ばし続ける。', hue:120, hair:'緑がかった髪', likes:'工具', mentorStat:'mechanic', mentorApt:'special', lines:['部品は有限だ。大事に使え。','その機体、まだ戦える。']},
+{ id:'z2', name:'オルグ・ゼイン', role:'中隊長', desc:'派閥の板挟みでも部下を守る指揮官。', hue:45, hair:'金髪', likes:'ワイン', mentorStat:'politics', mentorApt:'politician', lines:['政治は戦場の外でも戦いだ。','生き残ることが勝利への一歩だ。']},
+{ id:'z3', name:'セラ・ミュラー', role:'パイロット仲間', desc:'明るいが戦闘では冷静な僚機。', hue:330, hair:'桃色の髪', likes:'花', mentorStat:'pilot', mentorApt:'special', lines:['編隊を崩さないでね。','帰ったら一緒に食事しよう。']},
+{ id:'z4', name:'ドム・ガルシア', role:'ライバル候補', desc:'派閥の後ろ盾を持つ野心家。', hue:260, hair:'黒髪', likes:'本', mentorStat:'politics', mentorApt:'politician', lines:['功績は奪い合うものだ。','貴様の名、覚えたぞ。']}
 ]
 };
 
@@ -81,7 +81,8 @@ return String(name || '').replace(/（[^）]*の専用機）$/, '');
 function createPeople(faction) {
 return PEOPLE_TEMPLATES[faction].map(p => ({
 id:p.id, name:p.name, role:p.role, desc:p.desc, trust:10, affection:5, rivalry:5,
-alive:true, injured:false, hue:p.hue, hair:p.hair, lines:p.lines.slice()
+alive:true, injured:false, hue:p.hue, hair:p.hair, likes:p.likes || '',
+mentorStat:p.mentorStat || null, mentorApt:p.mentorApt || null, lines:p.lines.slice()
 }));
 }
 function createState(opts) {
@@ -132,16 +133,25 @@ return promoted;
 function paintUnlocked(state) { return state.merit >= 25 || state.rankIdx >= 2;}
 function findPerson(state, id) { return state.people.find(p => p.id === id) || null;}
 
+/* 日常行動。desc は「選ぶ前に効果が分かる」形で、実装値（dailyAction の増減）と一致させる。
+   career フィールドがある行動は、その進路を選んだときだけ解放される専用行動（進路の固有解放、決定1-A）。
+   UI では未解放の専用行動は表示しない。 */
 const DAILY_ACTIONS = [
-{ id:'training', name:'訓練', desc:'操縦・射撃・格闘を磨く'},
-{ id:'study', name:'勉強', desc:'戦術と知識を学ぶ'},
-{ id:'social', name:'交流', desc:'仲間と話す（相手を選ぶ）'},
-{ id:'romance', name:'恋愛', desc:'気になる相手と過ごす'},
-{ id:'maintenance', name:'整備', desc:'機体を整える'},
-{ id:'procure', name:'補給調達', desc:'資金30で補給を取り寄せる（ジオンは影響力3も必要）'},
-{ id:'faction', name:'派閥工作', desc:'政治と人脈を動かす'},
-{ id:'rest', name:'休暇', desc:'疲労と傷を癒やす'},
-{ id:'career', name:'進路磨き', desc:'特殊部隊・艦長・政治家の適性を伸ばす'},
+{ id:'training', name:'訓練', desc:'操縦+2〜4・射撃/格闘+1〜3、疲労+12'},
+{ id:'study', name:'勉強', desc:'知略+2〜4・指揮+1〜3、艦長適性+1'},
+{ id:'social', name:'交流', desc:'相手の信頼+3〜6・好感+1〜4、魅力+1（相手を選ぶ）。信頼50以上は進路の推薦、60以上は交流当番の成果に効く'},
+{ id:'romance', name:'恋愛', desc:'相手の好感+4〜8・信頼+2、士気+8（相手を選ぶ）。好感40以上で恋人成立、恋人とは段階イベントが起きる'},
+{ id:'maintenance', name:'整備', desc:'機体状態を回復（補給で変動）、整備+1〜3、補給-3'},
+{ id:'procure', name:'補給調達', desc:'資金30で補給+12〜18（ジオンは影響力3も必要で+7〜11）'},
+{ id:'faction', name:'派閥工作', desc:'政治+2〜4・好感+2〜5・影響力+1〜4、政治家適性+1（ジオンは補給-2）'},
+{ id:'rest', name:'休暇', desc:'疲労-30・負傷-15・体力+15・士気+6'},
+{ id:'career', name:'進路磨き', desc:'選んだ方向の適性+2・関連能力+2。適性は進路の配属区分（通常/見習い）と0083編の具体化に効く'},
+{ id:'mock', name:'模擬戦', desc:'ライバルと腕試し（相手を選ぶ）。勝利で功績+2・士気+4、敗北でも操縦+1。競争+4〜6・信頼+1'},
+{ id:'gift', name:'贈り物', desc:'資金15で相手の好みに合う贈り物をする（相手を選ぶ）。好感+6・信頼+2'},
+{ id:'mentor', name:'師事', desc:'仲間に教えを請う（相手を選ぶ・信頼25以上）。相手に応じた能力+3と適性+1'},
+{ id:'recon', name:'偵察任務', desc:'特殊部隊専用：功績+2（見習い+1）・知略+1', career:'special'},
+{ id:'brief', name:'部下指導', desc:'艦長専用：仲間全員の信頼+3（見習い+1）・指揮+1', career:'captain'},
+{ id:'scheme', name:'裏工作', desc:'政治家専用：影響力+3・好感+2（見習いは影響力+2・好感+1）・政治+1', career:'politician'},
 { id:'paint', name:'専用カラー塗装', desc:'パーソナルカラーの機体にする（功績25以上）'}
 ];
 function dailyAction(state, actionId, targetId) {
@@ -155,6 +165,13 @@ if (actionId === 'paint' && state.customPaint) return { ok:false, message:'す�
 if (actionId === 'procure' && state.supply >= 100) return { ok:false, message:'補給はすでに満タンだ。'};
 if (actionId === 'procure' && state.money < 30) return { ok:false, message:'資金が足りない（補給調達には資金30が必要）。'};
 if (actionId === 'procure' && state.faction === 'zeon' && state.influence < 3) return { ok:false, message:'調達のツテがない（ジオンの補給調達には影響力3が必要。派閥工作で人脈を作ろう）。'};
+if (action.career && state.flags.careerPath !== action.career) return { ok:false, message:'この行動は進路「' + ({special:'特殊部隊',captain:'艦長',politician:'政治家'})[action.career] + '」を選ぶと解放される専用行動。'};
+if (actionId === 'gift' && state.money < 15) return { ok:false, message:'資金が足りない（贈り物には資金15が必要）。'};
+if (actionId === 'mentor') {
+const mp = targetId? findPerson(state, targetId): null;
+if (!mp || !mp.alive) return { ok:false, message:'師事する相手がいない。'};
+if (mp.trust < 25) return { ok:false, message:'まだ打ち解けていない（師事には信頼25以上が必要。交流で信頼を高めよう）。'};
+}
 state.ap -= 1;
 let message = '';
 const person = targetId? findPerson(state, targetId): null;
@@ -190,14 +207,39 @@ break;
 case 'romance': {
 const p = person || state.people.slice().sort((a,b)=>b.affection-a.affection)[0];
 if (p && p.alive) {
+const wasLover = state.loverId === p.id;
 p.affection = clamp(p.affection + randInt(state, 4, 8), 0, 100);
 p.trust = clamp(p.trust + 2, 0, 100);
 if (p.affection >= 40 &&!state.loverId) {
 state.loverId = p.id; p.romance = true;
 addLog(state, p.name + 'と恋人になった。', 'life');
 message = p.name + 'と恋人になった。';
-} else message = p.name + 'と穏やかな時間を過ごした。';
 state.morale = clamp(state.morale + 8, 0, 100);
+} else if (wasLover && state.monthIdx >= 14 && !state.flags.loverEv3) {
+/* 恋人成立後の段階イベント（決定4-A、0079分は3本）。効果は回復・士気・約束フラグなど戦闘式に触れない範囲に限る。
+   休息: 成立後の最初の回。見舞い: monthIdx>=8（U.C.0079年6月以降）に傷や疲れがあるとき。
+   約束: monthIdx>=14（U.C.0079年12月以降）の最終決戦前夜。flags.promise は0083間章イベントの判定材料になる（決定済み仕様）。
+   優先順位は「約束→休息→見舞い」: 終盤に恋人ができた場合でも、0083への判定材料になる約束を取りこぼさないため。
+   イベント発火時は通常の士気+8と重ねず、イベント側の数値だけを適用する（仕様の数値と実装を一致させる）。 */
+state.flags.loverEv3 = true;
+state.flags.promise = true;
+state.morale = clamp(state.morale + 12, 0, 100);
+message = '最終決戦を前に、' + p.name + 'と「生きて帰る」と約束を交わした。';
+addLog(state, p.name + 'と再会の約束を交わした（恋人イベント）。', 'life');
+} else if (wasLover && !state.flags.loverEv1) {
+state.flags.loverEv1 = true;
+state.hp = clamp(state.hp + 10, 0, 100);
+state.morale = clamp(state.morale + 10, 0, 100);
+message = p.name + 'と休暇を共に過ごした。戦場を離れた短い休息が、心を軽くした。';
+addLog(state, p.name + 'と休息の時間を過ごした（恋人イベント）。', 'life');
+} else if (wasLover && state.monthIdx >= 8 && !state.flags.loverEv2 && (state.injury >= 15 || state.hp <= 70)) {
+state.flags.loverEv2 = true;
+state.hp = clamp(state.hp + 20, 0, 100);
+state.injury = clamp(state.injury - 20, 0, 100);
+state.morale = clamp(state.morale + 5, 0, 100);
+message = p.name + 'が見舞いに来てくれた。帰る場所があることが、支えになった。';
+addLog(state, p.name + 'の見舞いを受けた（恋人イベント）。', 'life');
+} else { message = p.name + 'と穏やかな時間を過ごした。'; state.morale = clamp(state.morale + 8, 0, 100); }
 } else message = '相手がいなかった。';
 break;
 }
@@ -250,6 +292,85 @@ if (focus === 'politician') state.stats.politics = clamp(state.stats.politics + 
 message = ({special:'特殊部隊への適性',captain:'艦長への適性',politician:'政治家への適性'})[focus] + 'を磨いた。';
 break;
 }
+case 'mock': {
+/* 模擬戦（太閤 #4 の統合分）: ライバル度（rivalry）が増減する受け皿。勝敗は能力合計と競争で決め、
+   戦闘本編の combatPower 式には触れない。 */
+const p = person || state.people.filter(q => q.alive).sort((a,b) => b.rivalry - a.rivalry)[0];
+if (p && p.alive) {
+const myScore = state.stats.pilot + state.stats.shoot + state.stats.melee + randInt(state, -15, 15);
+const rivalScore = 60 + p.rivalry;
+p.trust = clamp(p.trust + 1, 0, 100);
+if (myScore >= rivalScore) {
+state.merit += 2;
+p.rivalry = clamp(p.rivalry + 4, 0, 100);
+state.morale = clamp(state.morale + 4, 0, 100);
+checkPromotion(state);
+message = '模擬戦で' + p.name + 'に勝った。功績+2。好敵手として認め合った（競争+4）。';
+} else {
+const pilotBefore = state.stats.pilot;
+state.stats.pilot = clamp(state.stats.pilot + 1, 0, 100);
+p.rivalry = clamp(p.rivalry + 6, 0, 100);
+message = '模擬戦で' + p.name + 'に敗れた。操縦が' + (state.stats.pilot - pilotBefore) + '上がった（敗北から学んだ）。競争+6。次は勝つ。';
+}
+} else message = '模擬戦の相手がいなかった。';
+break;
+}
+case 'gift': {
+/* 贈り物（太閤 #4 の統合分）: 相手の好み（likes）に合わせるため、交流より好感が伸びやすい。 */
+const p = person || state.people.filter(q => q.alive).sort((a,b) => b.affection - a.affection)[0];
+if (p && p.alive) {
+state.money -= 15;
+p.affection = clamp(p.affection + 6, 0, 100);
+p.trust = clamp(p.trust + 2, 0, 100);
+message = p.name + 'の好み（' + (p.likes || '小物') + '）に合う贈り物をした（資金-15）。好感+6・信頼+2。';
+} else message = '贈る相手がいなかった。';
+break;
+}
+case 'mentor': {
+/* 師事（太閤 #5 の0079分）: 誰に学ぶかで伸びる能力と適性が変わる。伸び幅は訓練・勉強と同程度に抑え、
+   成長曲線の枠内に収める（本格化は0083以降）。信頼25以上は事前チェック済み。
+   対応は人物データの mentorStat / mentorApt（旧セーブで欠ける場合は役職からの推定にフォールバックする）。 */
+const p = person;
+let statKey = p.mentorStat, aptitudeKey = p.mentorApt;
+if (!statKey || !aptitudeKey) {
+statKey = 'pilot'; aptitudeKey = 'special';
+if (p.role.includes('整備')) { statKey = 'mechanic'; aptitudeKey = 'special'; }
+else if (p.role.includes('通信')) { statKey = 'wit'; aptitudeKey = 'captain'; }
+else if (p.role.includes('長')) { statKey = 'command'; aptitudeKey = 'captain'; }
+}
+const statBefore = state.stats[statKey];
+state.stats[statKey] = clamp(state.stats[statKey] + 3, 0, 100);
+state.career[aptitudeKey] += 1;
+const rivalNote = p.role.includes('ライバル')? (p.rivalry = clamp(p.rivalry + 2, 0, 100), '競争+2。') : '';
+message = p.name + 'に師事した。' + STAT_LABELS[statKey] + 'が' + (state.stats[statKey] - statBefore) + '上がり、' + ({special:'特殊部隊',captain:'艦長',politician:'政治家'})[aptitudeKey] + 'への適性が+1伸びた。' + rivalNote;
+break;
+}
+case 'recon': {
+/* 進路の固有解放（決定1-A）: 特殊部隊の専用行動。戦闘式には触れず、功績と知略だけに効く。見習い配属は効果が弱まる。 */
+const gain = state.flags.careerMode === 'apprentice'? 1: 2;
+state.merit += gain;
+state.stats.wit = clamp(state.stats.wit + 1, 0, 100);
+checkPromotion(state);
+message = '偵察任務をこなした。功績+' + gain + '・知略+1。' + (gain === 1? '（見習い配属のため功績は小幅）': '');
+break;
+}
+case 'brief': {
+/* 進路の固有解放（決定1-A）: 艦長の専用行動。仲間の信頼（進路推薦・後方勤務の成果に効く）を育てる。 */
+const gain = state.flags.careerMode === 'apprentice'? 1: 3;
+for (const p of state.people) if (p.alive) p.trust = clamp(p.trust + gain, 0, 100);
+state.stats.command = clamp(state.stats.command + 1, 0, 100);
+message = '部下を指導し、仲間全員の信頼が+' + gain + '深まった。指揮+1。' + (gain === 1? '（見習い配属のため効果は小幅）': '');
+break;
+}
+case 'scheme': {
+/* 進路の固有解放（決定1-A）: 政治家の専用行動。派閥工作と違い、補給を消費せず影響力を伸ばす。 */
+const apprentice = state.flags.careerMode === 'apprentice';
+state.influence = clamp(state.influence + (apprentice? 2: 3), 0, 100);
+state.favor = clamp(state.favor + (apprentice? 1: 2), 0, 100);
+state.stats.politics = clamp(state.stats.politics + 1, 0, 100);
+message = '裏工作で根回しを進めた。影響力+' + (apprentice? 2: 3) + '・好感+' + (apprentice? 1: 2) + '・政治+1。' + (apprentice? '（見習い配属のため効果は小幅）': '');
+break;
+}
 case 'paint': {
 state.customPaint = true;
 state.unit.name = state.unit.name + '（' + state.colorName + 'の専用機）';
@@ -262,6 +383,46 @@ break;
 addLog(state, action.name + '：' + message, 'daily');
 return { ok:true, message};
 }
+/* 後方勤務（決定3-A）: 通常月は出撃の代わりに後方勤務を選んで missionDone を立て、月を進められる。
+   大作戦の月（TACTICAL_MONTHS）と最終月は出撃必須のまま。後方勤務では功績・撃破・warScore は得られない（機会費用）。
+   効果は適性・信頼・好感・資金など、戦闘式に触れない範囲に限る。 */
+const REAR_DUTIES = [
+{ id:'fleet', name:'艦務勤務', desc:'艦長適性+1・資金+10'},
+{ id:'policy', name:'政策補佐', desc:'政治家適性+1・影響力+2'},
+{ id:'support-duty', name:'休養・交流当番', desc:'仲間の信頼+2・好感+1、疲労-15。信頼60以上の仲間がいると成果が上がる'}
+];
+function rearDutyAvailable(state) {
+return !TACTICAL_MONTHS.includes(state.monthIdx) && state.monthIdx < FINAL_MONTH;
+}
+function rearDuty(state, dutyId) {
+if (state.phase === 'ended' || state.phase === 'dead') return { ok:false, message:'人生は終わっている。'};
+if (state.missionDone) return { ok:false, message:'今月の任務は完了している。'};
+if (!rearDutyAvailable(state)) return { ok:false, message:'今月は大作戦のため出撃が必須（後方勤務では月を進められない）。'};
+const duty = REAR_DUTIES.find(d => d.id === dutyId);
+if (!duty) return { ok:false, message:'不明な後方勤務。'};
+let summary = '', moneyGain = 0;
+if (dutyId === 'fleet') {
+state.career.captain += 1;
+state.money += 10; moneyGain = 10;
+summary = '艦務勤務に就いた。艦長適性+1・資金+10。戦場には出なかった。';
+} else if (dutyId === 'policy') {
+state.career.politician += 1;
+state.influence = clamp(state.influence + 2, 0, 100);
+summary = '政策補佐に回った。政治家適性+1・影響力+2。戦場には出なかった。';
+} else {
+/* 休養・交流当番: 信頼の実利化（決定3-A）として、信頼60以上の仲間がいると成果が上がる */
+const trusted = state.people.some(p => p.alive && p.trust >= 60);
+const trustGain = trusted? 3: 2;
+for (const p of state.people) if (p.alive) { p.trust = clamp(p.trust + trustGain, 0, 100); p.affection = clamp(p.affection + 1, 0, 100); }
+state.fatigue = clamp(state.fatigue - 15, 0, 100);
+summary = '休養・交流当番を務めた。仲間の信頼+' + trustGain + '・好感+1、疲労-15。' + (trusted? '（信頼の厚い仲間が場を盛り上げた）': '') + '戦場には出なかった。';
+}
+state.missionDone = true;
+state.phase = 'result';
+state.lastResult = { kind:'rear', dutyId, dutyName: duty.name, victory:false, outcome:'rear', kills:0, merit:0, damage:0, unitDamage:0, historyGain:0, moneyGain, summary };
+addLog(state, '後方勤務（' + duty.name + '）：' + summary, 'daily');
+return { ok:true, result: state.lastResult };
+}
 function warReport(state) {
 const op = MAJOR_OPS[state.monthIdx];
 const base = state.faction === 'zeon'
@@ -272,18 +433,23 @@ return (op? '' + op.name + 'が迫っている。': '') + base + ' 補給:' + st
 function missionBriefing(state) {
 /* 出撃前ブリーフィング（表示専用・純粋関数）。内容は既存データだけから生成し、無い情報は作らない。
    - 任務種別: TACTICAL_MONTHS の月は大作戦（戦術SLG）、それ以外は通常任務（局面戦闘）
-   - 必須/任意: advanceMonth は missionDone でないと翌月へ進めない仕様のため、出撃は常に「必須」
+   - 必須/任意（決定3-A）: 大作戦の月と最終月は出撃が必須。通常月は任意で、後方勤務（rearDuty）でも
+     missionDone が立ち月を進められる。命令書（太閤 #2 の統合分）として必須/任意をここで明示する。
    - 歴史改変: 大作戦は MAJOR_OPS の history 値（勝利時の加算）だけを表示する */
 const op = MAJOR_OPS[state.monthIdx] || null;
 const tactical = TACTICAL_MONTHS.includes(state.monthIdx);
+const required = tactical || state.monthIdx >= FINAL_MONTH;
 return {
 kind: tactical? 'tactical': 'encounter',
 opName: op? op.name: null,
 title: tactical? (op? '大作戦「' + op.name + '」': '大作戦'): '通常任務',
 dateLabel: monthLabel(state.monthIdx),
 situation: warReport(state),
-required: true,
-requiredText: state.monthIdx >= FINAL_MONTH? '必須の出撃（終えないと終戦を迎えられない）': '必須の出撃（終えないと翌月へ進めない）',
+required,
+requiredText: state.monthIdx >= FINAL_MONTH? '必須の出撃（終えないと終戦を迎えられない）'
+: required? '必須の出撃（大作戦の月は後方勤務では進めない）'
+: '任意の出撃（今月は後方勤務を選んでも翌月へ進める）',
+rearDuty: !required,
 historyBonus: op? op.history: 0,
 unitName: state.unit.name,
 unitCondition: state.unit.condition,
@@ -299,16 +465,20 @@ const r = state.lastResult;
 if (!r) return null;
 const op = MAJOR_OPS[state.monthIdx] || null;
 const dead = state.phase === 'dead';
+const rear = r.kind === 'rear';
 const outcome = dead? 'dead': (r.outcome || (r.victory? 'victory': 'defeat'));
 return {
 outcome,
-outcomeLabel: dead? '戦死': (outcome === 'victory'? '勝利': (outcome === 'retreat'? '撤退': '敗北')),
-title: (op? '大作戦「' + op.name + '」': '通常任務') + ' デブリーフィング',
+rear,
+dutyName: r.dutyName || null,
+outcomeLabel: dead? '戦死': (outcome === 'victory'? '勝利': (outcome === 'retreat'? '撤退': (outcome === 'rear'? '後方勤務': '敗北'))),
+title: rear? '後方勤務デブリーフィング': (op? '大作戦「' + op.name + '」': '通常任務') + ' デブリーフィング',
 dateLabel: monthLabel(state.monthIdx),
 summary: r.summary || '',
 kills: r.kills || 0,
 merit: r.merit || 0,
-moneyGain: (r.merit || 0) * 2,
+/* 後方勤務の資金は結果に明示された moneyGain を使う（戦闘の功績×2 とは別） */
+moneyGain: typeof r.moneyGain === 'number'? r.moneyGain: (r.merit || 0) * 2,
 damage: r.damage || 0,
 unitDamage: r.unitDamage || 0,
 historyGain: r.historyGain || 0,
@@ -579,46 +749,76 @@ summary:(MAJOR_OPS[state.monthIdx]?MAJOR_OPS[state.monthIdx].name:'大作戦')+'
 applyCombatResult(state,result);
 return {ok:true,result};
 }
+/* 進路の適性ソフトゲート（決定1-A、2026-12-19 片山承認）。
+   適性が目安ライン（CAREER_APTITUDE_LINE）に届けば通常配属。未達でも、信頼50以上の仲間の推薦があれば
+   通常配属、どちらも無ければ見習い配属（選ぶこと自体は可能で、専用行動の効果が弱まる）になる。
+   詰みは作らない。配属区分は flags.careerMode（'full' / 'apprentice'）に残し、セーブv1の flags 内で持つ。
+   適性値そのものは state.career に残り、0083編の「進路の具体化」の分岐条件に使う（決定済み仕様）。 */
+const CAREER_APTITUDE_LINE = 10;
+function careerGate(state, pathId) {
+const aptitude = state.career[pathId] || 0;
+const recommender = state.people.find(p => p.alive && p.trust >= 50) || null;
+if (aptitude >= CAREER_APTITUDE_LINE) return { mode:'full', via:'aptitude', recommender: recommender? recommender.name: null };
+if (recommender) return { mode:'full', via:'recommendation', recommender: recommender.name };
+return { mode:'apprentice', via:'none', recommender: null };
+}
 function careerInfo(state) {
-/* 進路選択の表示情報（表示専用・純粋関数）。内容は chooseCareer / determineEnding / 日常行動の実装に基づく。
-   現行仕様の事実:
-   - 進路は monthIdx>=10（終盤）から選べる。適性・階級・実績などの追加条件はなく、進路磨きは必須ではない（polishNeeded は全進路 false）。
-   - 選ぶと配属名が変わり、エンディングの基礎名がその進路で確定する（determineEnding は flags.careerPath を優先）。
-   - 選択は一度きり（UI では選択後に選択肢が出ない）。これが実質のデメリット。
-   - 選ばずに終戦すると、最も高い適性の進路がエンディングに反映される（determineEnding のフォールバック）。
-   - 適性は「進路磨き」で+2（関連能力も+2）。艦長適性は「勉強」でも+1、政治家適性は「派閥工作」でも+1。 */
+/* 進路選択の表示情報（表示専用・純粋関数）。内容は chooseCareer / careerGate / determineEnding / 日常行動の実装に基づく。
+   仕様（決定1-A）:
+   - 進路は monthIdx>=10（終盤）から一度だけ選べる。適性の目安ラインは CAREER_APTITUDE_LINE。
+   - ライン到達か、信頼50以上の仲間の推薦があれば通常配属。どちらも無ければ見習い配属（専用行動の効果が弱まる）。
+     進路磨きは必須ではない（polishNeeded は全進路 false）が、通常配属と0083編での具体化に効く。
+   - 選ぶと進路専用の日常行動（固有解放）が使えるようになり、エンディングの基礎名がその進路で確定する。
+   - 選ばずに終戦すると、最も高い適性の進路がエンディングに反映される（determineEnding のフォールバック）。 */
 const defs = [
 { id:'special', name:'特殊部隊', assignment:'特殊部隊', ending:'特殊部隊のエース', statKey:'pilot',
-  polish:'進路磨き（特殊部隊）1回で適性+2・操縦+2。磨きは任意で、しなくても進路は選べる'},
+  unlock:'専用行動「偵察任務」（功績+2・知略+1。見習いは功績+1）',
+  polish:'進路磨き（特殊部隊）1回で適性+2・操縦+2'},
 { id:'captain', name:'艦長', assignment:'艦長候補', ending:'艦長への道', statKey:'command',
-  polish:'進路磨き（艦長）1回で適性+2・指揮+2。「勉強」でも艦長適性+1（知略・指揮も上がる）。磨きは任意'},
+  unlock:'専用行動「部下指導」（仲間全員の信頼+3・指揮+1。見習いは信頼+1）',
+  polish:'進路磨き（艦長）1回で適性+2・指揮+2。「勉強」でも艦長適性+1。後方勤務「艦務勤務」でも+1'},
 { id:'politician', name:'政治家', assignment:'政治工作班', ending:'政界への一歩', statKey:'politics',
-  polish:'進路磨き（政治家）1回で適性+2・政治+2。「派閥工作」でも政治家適性+1（政治・好感・影響力も上がる。ジオンは補給-2）。磨きは任意'}
+  unlock:'専用行動「裏工作」（影響力+3・好感+2・政治+1。見習いは小幅）',
+  polish:'進路磨き（政治家）1回で適性+2・政治+2。「派閥工作」でも政治家適性+1（ジオンは補給-2）。後方勤務「政策補佐」でも+1'}
 ];
 return {
 available: state.monthIdx >= 10,
 chosen: state.flags.careerPath || null,
-note:'進路は終盤（'+monthLabel(10)+'以降）に一度だけ選べる。適性・階級などの追加条件はなく、進路磨きは必須ではない。選ばずに終戦すると、最も高い適性の進路がエンディングに反映される。',
-paths: defs.map(d => ({
+chosenMode: state.flags.careerMode || null,
+line: CAREER_APTITUDE_LINE,
+note:'進路は終盤（'+monthLabel(10)+'以降）に一度だけ選べる。適性の目安ラインは'+CAREER_APTITUDE_LINE+'。ライン到達か、信頼50以上の仲間の推薦があれば通常配属、どちらも無ければ見習い配属（専用行動の効果が弱まる）で進める。進路磨きは必須ではないが、通常配属と0083編での進路の具体化に効く。選ばずに終戦すると、最も高い適性の進路がエンディングに反映される。',
+paths: defs.map(d => {
+const gate = careerGate(state, d.id);
+return {
 id: d.id, name: d.name, assignment: d.assignment, ending: d.ending,
 aptitude: state.career[d.id] || 0,
 statLabel: STAT_LABELS[d.statKey], statValue: state.stats[d.statKey],
-requirement: '終盤（'+monthLabel(10)+'以降）に選択可能。適性・階級などの追加条件なし',
-merit: '配属が「' + d.assignment + '」になり、エンディングが「' + d.ending + '」方向で確定する',
+line: CAREER_APTITUDE_LINE,
+meetsLine: (state.career[d.id] || 0) >= CAREER_APTITUDE_LINE,
+gateMode: gate.mode, gateVia: gate.via, recommender: gate.recommender,
+assignmentModeLabel: gate.mode === 'full'? (gate.via === 'recommendation'? '通常配属（'+gate.recommender+'の推薦）': '通常配属'): '見習い配属（専用行動の効果が弱まる）',
+requirement: '終盤（'+monthLabel(10)+'以降）に選択可能。適性の目安ラインは'+CAREER_APTITUDE_LINE+'（未達でも推薦か見習い配属で選べる）',
+merit: '配属が「' + d.assignment + '」になり、' + d.unlock + 'が解放される。エンディングが「' + d.ending + '」方向で確定する',
 demerit: '一度選ぶと他の進路へは変更できない',
-polish: d.polish,
+polish: d.polish + '。磨きは必須ではない',
 polishNeeded: false
-}))
+};
+})
 };
 }
 function chooseCareer(state, path) {
 if (!['special','captain','politician'].includes(path)) return {ok:false,message:'不明な進路。'};
 if (state.phase === 'dead' || state.phase === 'ended') return {ok:false,message:'人生は終わっている。'};
 if (state.monthIdx < 10) return {ok:false,message:'進路分岐は終盤（10月目以降）に選ぶ。'};
+const gate = careerGate(state, path);
 state.flags.careerPath = path;
-state.assignment = ({special:'特殊部隊',captain:'艦長候補',politician:'政治工作班'})[path];
-addLog(state, '進路を「'+state.assignment+'」に定めた。', 'life');
-return {ok:true,message:state.assignment+'への道を選んだ。'};
+state.flags.careerMode = gate.mode;
+const baseAssignment = ({special:'特殊部隊',captain:'艦長候補',politician:'政治工作班'})[path];
+state.assignment = gate.mode === 'apprentice'? baseAssignment + '（見習い）': baseAssignment;
+const modeNote = gate.mode === 'apprentice'? '見習い配属（適性がライン未達で推薦もないため、専用行動の効果は弱まる）'
+: gate.via === 'recommendation'? '通常配属（' + gate.recommender + 'の推薦）': '通常配属';
+addLog(state, '進路を「'+state.assignment+'」に定めた（'+modeNote+'）。', 'life');
+return {ok:true, mode: gate.mode, message: state.assignment + 'への道を選んだ（' + modeNote + '）。'};
 }
 function determineEnding(state) {
 if (state.phase === 'dead') return '戦死';
@@ -642,7 +842,7 @@ timeline: state.log.map(l=>({date:l.date,text:l.text,kind:l.kind}))
 function advanceMonth(state) {
 if (state.phase === 'dead') return {ok:false,message:'戦死したため人生は終了している。', record:makeRecord(state)};
 if (state.phase === 'ended') return {ok:false,message:'終戦済み。', record:makeRecord(state)};
-if (!state.missionDone) return {ok:false,message:'今月の出撃を終えてから月を進めよう。'};
+if (!state.missionDone) return {ok:false,message:'今月の出撃（通常月は後方勤務でも可）を終えてから月を進めよう。'};
 if (state.monthIdx >= FINAL_MONTH) {
 state.phase='ended'; state.endingTitle=determineEnding(state);
 addLog(state,'終戦を迎えた。'+state.endingTitle,'life');
@@ -703,6 +903,7 @@ else obj.people.forEach((p,i)=>{
 if(!p||typeof p!=='object'){ errors.push('people['+i+']が不正'); return; }
 for(const k of ['id','name']) if(typeof p[k]!=='string'||!p[k]) errors.push('people['+i+'].'+k+'が不正');
 for(const k of ['trust','affection','rivalry']) if(!isFiniteNum(p[k])||p[k]<0||p[k]>100) errors.push('people['+i+'].'+k+'が不正');
+if('likes' in p && typeof p.likes!=='string') errors.push('people['+i+'].likesが不正');
 if(typeof p.alive!=='boolean') errors.push('people['+i+'].aliveが不正');
 if(!Array.isArray(p.lines)||p.lines.length===0||p.lines.some(l=>typeof l!=='string')) errors.push('people['+i+'].linesが不正');
 });
@@ -756,7 +957,7 @@ const errors=validateSave(obj);
 if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
 return obj;
 }
-const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,warReport,missionBriefing,missionDebrief,combatPower,encounterChoices,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,unitBaseName,normalizeRecords,careerInfo,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,REAR_DUTIES,CAREER_APTITUDE_LINE,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,rearDutyAvailable,rearDuty,warReport,missionBriefing,missionDebrief,combatPower,encounterChoices,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,unitBaseName,normalizeRecords,careerGate,careerInfo,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
 if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
 
 /* ===== ブラウザUI（Nodeでは実行しない） ===== */
@@ -784,8 +985,9 @@ if (typeof document !== 'undefined') {
     if(!state) return null;
     return { hp:state.hp, injury:state.injury, fatigue:state.fatigue, morale:state.morale, supply:state.supply,
       money:state.money, influence:state.influence, favor:state.favor, condition:state.unit.condition,
+      merit:state.merit, rankIdx:state.rankIdx,
       stats:Object.assign({}, state.stats), career:Object.assign({}, state.career),
-      people: state.people.map(p=>({ id:p.id, name:p.name, trust:p.trust, affection:p.affection })) };
+      people: state.people.map(p=>({ id:p.id, name:p.name, trust:p.trust, affection:p.affection, rivalry:p.rivalry })) };
   }
   function actionChanges(before){
     if(!before || !state) return [];
@@ -795,6 +997,8 @@ if (typeof document !== 'undefined') {
     num('体力', before.hp, state.hp); num('負傷', before.injury, state.injury); num('疲労', before.fatigue, state.fatigue);
     num('士気', before.morale, state.morale); num('補給', before.supply, state.supply); num('機体状態', before.condition, state.unit.condition);
     num('資金', before.money, state.money); num('影響力', before.influence, state.influence); num('好感', before.favor, state.favor);
+    num('功績', before.merit, state.merit);
+    if(state.rankIdx !== before.rankIdx) out.push('階級：'+rankName(state)+'に昇進');
     const careerLabels={ special:'特殊部隊適性', captain:'艦長適性', politician:'政治家適性' };
     for(const k of Object.keys(careerLabels)) num(careerLabels[k], before.career[k]||0, state.career[k]||0);
     for(const bp of before.people){
@@ -802,6 +1006,7 @@ if (typeof document !== 'undefined') {
       const d=[];
       if(p.trust!==bp.trust) d.push('信頼'+(p.trust-bp.trust>0?'+':'')+(p.trust-bp.trust));
       if(p.affection!==bp.affection) d.push('好感'+(p.affection-bp.affection>0?'+':'')+(p.affection-bp.affection));
+      if(typeof bp.rivalry==='number' && p.rivalry!==bp.rivalry) d.push('競争'+(p.rivalry-bp.rivalry>0?'+':'')+(p.rivalry-bp.rivalry));
       if(d.length) out.push(p.name+'：'+d.join(' '));
     }
     return out;
@@ -867,7 +1072,7 @@ if (typeof document !== 'undefined') {
       +'<div>進路適性 特殊:'+state.career.special+' 艦長:'+state.career.captain+' 政治:'+state.career.politician+(state.flags.careerPath?' / 選択済:'+esc(state.assignment):'')+'</div>'
       +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：<span class="color-chip" style="background:'+esc(state.color)+'"></span>'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+unitArtImg(state.unit, state.customPaint, state.color)+'</div>';
     $('war-report').textContent=warReport(state);
-    $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em></div></div>').join('');
+    $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em>'+(p.likes?' 好み：'+esc(p.likes):'')+'</div></div>').join('');
     /* 話す相手の選択はコンボボックスではなく、ポートレートのカードをタップして選ぶ形にする。
        ポートレートが無い人物は personAvatar のSVGフォールバックがそのままカードに出る。
        選択の保持は「生存している人物」だけを対象にし、戦死者が選ばれたまま日常行動でAPを無駄にしない。 */
@@ -875,7 +1080,8 @@ if (typeof document !== 'undefined') {
     $('person-picker').innerHTML=state.people.map(p=>'<button type="button" class="person-card'+(p.id===selectedPersonId?' sel':'')+'" data-person="'+esc(p.id)+'"'+(p.alive?'':' disabled')+'>'+personAvatar(p)+'<span class="person-card-name">'+esc(p.name)+'</span><span class="person-card-role">'+esc(p.role)+(p.alive?'':'（戦死）')+'</span><span class="person-card-role">信頼'+p.trust+' 好感'+p.affection+(state.loverId===p.id?' ♥恋人':'')+'</span></button>').join('');
     /* 選択変更はカードの枠表示だけを切り替える（全体再描画でフォーカスを失わないため） */
     $('person-picker').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{ selectedPersonId=b.dataset.person; $('person-picker').querySelectorAll('.person-card').forEach(c=>c.classList.toggle('sel', c.dataset.person===selectedPersonId)); });
-    $('daily-actions').innerHTML=DAILY_ACTIONS.map(a=>'<button data-action="'+a.id+'" '+(state.phase!=='daily'||state.ap<=0||battle?'disabled':'')+'>'+a.name+'<small>'+a.desc+'</small></button>').join('');
+    /* 進路の専用行動（固有解放）は、その進路を選んだときだけ表示する */
+    $('daily-actions').innerHTML=DAILY_ACTIONS.filter(a=>!a.career || state.flags.careerPath===a.career).map(a=>'<button data-action="'+a.id+'" '+(state.phase!=='daily'||state.ap<=0||battle?'disabled':'')+'>'+a.name+'<small>'+a.desc+'</small></button>').join('');
     /* 日常行動の結果は、行動ボタンのすぐ下のフィードバック欄に強調表示する。
        成功時はメッセージ＋パラメータ変化のチップ＋行動残りを出し、失敗時（資源不足など）は
        理由を警告色で出す。上の #message だけではタップ位置から離れて気づけないため。 */
@@ -901,7 +1107,7 @@ if (typeof document !== 'undefined') {
     /* 出撃先行時の警告帯: 出撃するとその月の日常行動は終了する仕様を、出撃前に常時見える形で知らせる。
        出撃済み・戦術SLG進行中（再開表示）・戦死・終戦のときは出さない。残り行動が0なら警告ではなく「出撃できます」の案内にする。 */
     const sortieWarning= state.missionDone || (battle && !battle.finished) || state.phase==='dead' || state.phase==='ended' ? ''
-      : state.ap>0 ? '<p class="sortie-warning">⚠ 先に出撃すると、今月の日常行動は終了します（残り'+state.ap+'回）。日常行動を終えてから出撃してください。</p>'
+      : state.ap>0 ? '<p class="sortie-warning">⚠ 先に出撃（または後方勤務）すると、今月の日常行動は終了します（残り'+state.ap+'回）。日常行動を終えてから出撃してください。</p>'
       : '<p class="sortie-note">今月の日常行動は終了しています。出撃できます。</p>';
     /* 出撃前ブリーフィング: 方針選択の前に、任務の種別・戦況・必須かどうか・位置づけを示す。
        内容は missionBriefing（既存データからのみ生成）に委ね、ここでは表示だけを行う。 */
@@ -910,7 +1116,11 @@ if (typeof document !== 'undefined') {
       +'<p>時期：'+esc(bf.dateLabel)+'／種別：'+(bf.kind==='tactical'?'大作戦（戦術SLG）':'通常任務（局面戦闘）')+'／'+esc(bf.requiredText)+'</p>'
       +'<p>戦況：'+esc(bf.situation)+'</p>'
       +(bf.historyBonus? '<p>位置づけ：この大作戦で勝利すると、歴史改変度が+'+bf.historyBonus+'する。</p>': '<p>位置づけ：通常任務。戦果は功績と戦況に反映される。</p>')
+      +(bf.rearDuty? '<p>命令：今月の出撃は任意。出撃の代わりに後方勤務（艦務勤務・政策補佐・休養/交流当番）を選んでも月を進められる。ただし後方勤務では功績・撃破・戦況は得られない。</p>': '<p>命令：今月は出撃が必須。後方勤務では月を進められない。</p>')
       +'<p>自軍：'+esc(bf.unitName)+'（機体状態'+bf.unitCondition+'）／補給'+bf.supply+'</p></div>';
+    /* 後方勤務の選択肢（決定3-A）: 通常月だけ、出撃エリアに並べて出す。大作戦月・最終月は出さない */
+    const rearDutyHtml = bf.rearDuty && !state.missionDone && state.phase!=='dead' && state.phase!=='ended'
+      ? '<div class="rear-duty"><h4>後方勤務（出撃しない場合はこちら）</h4>'+REAR_DUTIES.map(d=>'<button data-duty="'+d.id+'">'+esc(d.name)+'<small>'+esc(d.desc)+'</small></button>').join('')+'</div>': '';
     /* 出撃後デブリーフィング: 戦果・損害・変化を1枚にまとめ、ここから「翌月へ」ボタンへ誘導する。
        内容は missionDebrief（lastResult と現在の state からのみ生成）に委ね、ここでは表示だけを行う。
        結果だけを唐突に出さず、人生記録など下の要素へ視線が流れないよう、このパネルが結果表示の中心になる。 */
@@ -919,8 +1129,9 @@ if (typeof document !== 'undefined') {
       +'<p class="debrief-outcome '+db.outcome+'">'+esc(db.outcomeLabel)+'</p>'
       +'<p>'+esc(db.summary)+'</p>'
       +'<ul class="debrief-list">'
-      +'<li>戦果：撃破'+db.kills+'／功績+'+db.merit+'／資金+'+db.moneyGain+'</li>'
-      +'<li>損害：体力-'+db.damage+'／機体状態-'+db.unitDamage+'</li>'
+      +(db.rear? '<li>後方勤務：'+esc(db.dutyName||'')+'（功績・撃破・戦況の変化なし）</li>'+(db.moneyGain? '<li>資金 +'+db.moneyGain+'</li>': '')
+        : '<li>戦果：撃破'+db.kills+'／功績+'+db.merit+'／資金+'+db.moneyGain+'</li>'
+        +'<li>損害：体力-'+db.damage+'／機体状態-'+db.unitDamage+'</li>')
       +(db.historyGain? '<li>歴史改変度 +'+db.historyGain+'（現在'+db.history+'）</li>': '')
       +(db.promoted? '<li>昇進：'+esc(db.rank)+'に昇進した</li>': '')
       + db.newMedals.map(m=>'<li>勲章「'+esc(m)+'」を授与された</li>').join('')
@@ -930,15 +1141,16 @@ if (typeof document !== 'undefined') {
     $('mission').innerHTML= state.phase==='dead' ? (debriefHtml || '<p>戦死した。人生記録を確認しよう。</p>')
       : state.phase==='ended' ? '<p>終戦。エピローグ：'+esc(state.endingTitle||'')+'</p>'
       : state.missionDone ? debriefHtml+'<button id="next-month" class="next-month-btn">'+(db && db.finalMonth? '終戦へ進む': '翌月へ進む')+'</button>'
-      : isTactical ? sortieWarning+briefingHtml+'<button id="start-tactical">戦術SLG開始</button>'
-      : sortieWarning+briefingHtml+'<p>方針を選んで出撃。</p>'+encounterChoices(state).map(c=>'<button data-choice="'+c.id+'">'+esc(c.name)+'<small>'+esc(c.desc)+'</small></button>').join('');
+      : isTactical ? sortieWarning+briefingHtml+'<button id="start-tactical">戦術SLG開始</button>'+rearDutyHtml
+      : sortieWarning+briefingHtml+'<p>方針を選んで出撃。</p>'+encounterChoices(state).map(c=>'<button data-choice="'+c.id+'">'+esc(c.name)+'<small>'+esc(c.desc)+'</small></button>').join('')+rearDutyHtml;
     $('mission').querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{ if(state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; const r=resolveEncounter(state,b.dataset.choice); $('message').textContent=r.ok?r.result.summary:r.message; afterMission(); });
+    $('mission').querySelectorAll('[data-duty]').forEach(b=>b.onclick=()=>{ if(state.ap>0 && !window.confirm('後方勤務に就きますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; const r=rearDuty(state,b.dataset.duty); $('message').textContent=r.ok? r.result.summary: r.message; if(r.ok){ lastFeedback=null; autosave(); renderAll(); const d=$('debrief'); if(d) d.scrollIntoView({ behavior:'smooth', block:'start' }); } });
     const nm=$('next-month'); if(nm) nm.onclick=()=>{ const r=advanceMonth(state); lastFeedback=null; $('message').textContent=r.message; if(r.record) addRecord(r.record); autosave(); renderAll(); };
     const st=$('start-tactical'); if(st){ st.textContent=battle&&!battle.finished?'戦術SLG再開':'戦術SLG開始'; st.onclick=()=>{ if((!battle||battle.finished) && state.ap>0 && !window.confirm('出撃しますか？ 残りの日常行動'+state.ap+'回は使えなくなります。')) return; if(!battle||battle.finished){ battle=createTactical(state); selectedUnit='player'; } renderBattle(); }; }
     /* 進路分岐: 条件・現在の適性・メリット/デメリット・磨きの要否を careerInfo（実装準拠）から表示する。
        適性が条件ではないこと（磨きは必須ではない）もここで明示する（片山指摘 2026-12-19 第3弾・項目4/5）。 */
     const ci=careerInfo(state);
-    $('career-box').innerHTML= ci.available && !ci.chosen && state.phase!=='dead' && state.phase!=='ended' ? '<h3>進路分岐</h3><p class="career-note">'+esc(ci.note)+'</p>'+ci.paths.map(p=>'<div class="career-card"><button data-career="'+p.id+'">'+esc(p.name)+'に進む</button><p>条件：'+esc(p.requirement)+'</p><p>現在の適性：'+p.aptitude+'（関連能力 '+esc(p.statLabel)+'：'+p.statValue+'）</p><p>メリット：'+esc(p.merit)+'</p><p>デメリット：'+esc(p.demerit)+'</p><p>磨き：'+esc(p.polish)+'</p></div>').join('') : '';
+    $('career-box').innerHTML= ci.available && !ci.chosen && state.phase!=='dead' && state.phase!=='ended' ? '<h3>進路分岐</h3><p class="career-note">'+esc(ci.note)+'</p>'+ci.paths.map(p=>'<div class="career-card"><button data-career="'+p.id+'">'+esc(p.name)+'に進む</button><p>条件：'+esc(p.requirement)+'</p><p>現在の適性：'+p.aptitude+'（関連能力 '+esc(p.statLabel)+'：'+p.statValue+'）</p><p>配属区分：'+esc(p.assignmentModeLabel)+'</p><p>メリット：'+esc(p.merit)+'</p><p>デメリット：'+esc(p.demerit)+'</p><p>磨き：'+esc(p.polish)+'</p></div>').join('') : '';
     $('career-box').querySelectorAll('[data-career]').forEach(b=>b.onclick=()=>{ const r=chooseCareer(state,b.dataset.career); $('message').textContent=r.message; autosave(); renderAll(); });
     $('log').innerHTML=state.log.slice(-40).reverse().map(l=>'<div>['+esc(l.date)+'] '+esc(l.text)+'</div>').join('');
     /* 人生記録は普段は折りたたんでおく（出撃直後に不用意に目に入らないようにするため）。

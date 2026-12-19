@@ -309,7 +309,7 @@ test('出撃警告と出撃済み表示のUI配線がある（Phase 1-A 項目1�
   const src = require('node:fs').readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   assert.ok(src.includes("state.missionDone||(battle&&!battle.finished)?'（出撃済み）'"), '行動残りに（出撃済み）を付ける（戦術SLG進行中も含む）');
   assert.ok(src.includes('class="sortie-warning"'), '警告帯のクラスを使う');
-  assert.ok(src.includes('先に出撃すると、今月の日常行動は終了します'), '警告帯の文言がある');
+  assert.ok(src.includes('先に出撃（または後方勤務）すると、今月の日常行動は終了します'), '警告帯の文言がある（後方勤務も同様に終了する旨を含む）');
   assert.ok(src.includes('class="sortie-note"'), '残り0回の案内クラスを使う');
   // 戦術SLG進行中（再開表示）は警告帯を出さない
   assert.ok(src.includes('state.missionDone || (battle && !battle.finished) ||'), '警告帯の抑制条件に進行中バトルを含む');
@@ -445,19 +445,22 @@ test('補給調達の境界: ジオンは影響力ちょうど3で実行でき�
 });
 
 test('任務ブリーフィングは既存データだけから生成される（UI改善・出撃前の説明）', () => {
-  // 通常任務の月: 局面戦闘・歴史改変ボーナスなし・出撃は必須（advanceMonth の仕様どおり）
+  // 通常任務の月: 局面戦闘・歴史改変ボーナスなし・出撃は任意（決定3-A: 後方勤務でも月を進められる）
   const s = G.createState({ faction: 'fed', seed: 5 });
   const b0 = G.missionBriefing(s);
   assert.equal(b0.kind, 'encounter'); assert.equal(b0.opName, null); assert.equal(b0.historyBonus, 0);
-  assert.equal(b0.required, true); assert.ok(b0.requiredText.includes('翌月へ進めない'));
+  assert.equal(b0.required, false); assert.equal(b0.rearDuty, true);
+  assert.ok(b0.requiredText.includes('後方勤務'), '通常月は後方勤務で進める旨が明示される: ' + b0.requiredText);
   assert.equal(b0.dateLabel, 'U.C.0078年10月'); assert.equal(b0.situation, G.warReport(s));
   assert.equal(b0.unitName, s.unit.name); assert.equal(b0.supply, s.supply);
-  // 大作戦の月（monthIdx 3）: 戦術SLG・作戦名と改変ボーナスは MAJOR_OPS の値と一致する
+  // 大作戦の月（monthIdx 3）: 戦術SLG・作戦名と改変ボーナスは MAJOR_OPS の値と一致する。出撃は必須のまま
   s.monthIdx = 3;
   const b3 = G.missionBriefing(s);
   assert.equal(b3.kind, 'tactical'); assert.equal(b3.opName, 'ルウム戦役');
   assert.equal(b3.historyBonus, G.MAJOR_OPS[3].history);
   assert.ok(b3.title.includes('ルウム戦役'));
+  assert.equal(b3.required, true); assert.equal(b3.rearDuty, false);
+  assert.ok(b3.requiredText.includes('後方勤務では進めない'), '大作戦月は必須が明示される: ' + b3.requiredText);
   // 最終決戦（monthIdx 15）: 翌月ではなく終戦へ進むため、必須の文言もそれに合わせる
   s.monthIdx = 15;
   const b15 = G.missionBriefing(s);
@@ -701,9 +704,12 @@ test('進路情報：条件・現在の適性・磨き要否が分かる（第3�
   const ci = G.careerInfo(s);
   assert.equal(ci.available, true);
   assert.equal(ci.paths.length, 3);
+  assert.equal(ci.line, G.CAREER_APTITUDE_LINE, '適性の目安ラインが表示情報に出る（決定1-A）');
   for (const p of ci.paths) {
-    assert.equal(p.polishNeeded, false, p.id + ' の進路磨きは必須ではない（現行仕様）');
-    assert.ok(p.requirement.includes('追加条件なし'), p.id + ' の条件表示');
+    assert.equal(p.polishNeeded, false, p.id + ' の進路磨きは必須ではない（ソフトゲートでも必須にはしない）');
+    assert.ok(p.requirement.includes('目安ライン'), p.id + ' の条件表示にソフトゲートの目安が出る');
+    assert.ok(p.assignmentModeLabel.length > 0, p.id + ' の配属区分（通常/見習い）が出る');
+    assert.ok(p.merit.includes('専用行動'), p.id + ' のメリットに固有解放（専用行動）が出る');
     assert.ok(p.merit.length > 0 && p.demerit.length > 0, p.id + ' のメリット/デメリット表示');
     assert.ok(p.polish.length > 0, p.id + ' の磨き説明');
   }
@@ -736,6 +742,247 @@ test('UI改善第3弾の配線がある（片山テストプレイ指摘 2026-12
   assert.ok(src.includes("state.phase!=='dead' && state.phase!=='ended'"), '戦死・終戦後は進路カードを出さない（レビュー修正）');
   assert.ok(src.includes('メリット：') && src.includes('デメリット：'), 'メリット/デメリットを表示する');
   assert.ok(css.includes('.career-card{'), '進路カードのスタイルがある');
+});
+
+test('後方勤務で通常月を進められる（決定3-A）', () => {
+  const s = G.createState({ faction:'fed', seed:31 });
+  assert.equal(G.rearDutyAvailable(s), true);
+  const meritBefore = s.merit, warBefore = s.warScore, moneyBefore = s.money;
+  const r = G.rearDuty(s, 'fleet');
+  assert.equal(r.ok, true);
+  assert.equal(s.missionDone, true);
+  assert.equal(s.career.captain, 1, '艦務勤務で艦長適性+1');
+  assert.equal(s.money, moneyBefore + 10);
+  assert.equal(s.merit, meritBefore, '後方勤務では功績は得られない（機会費用）');
+  assert.equal(s.warScore, warBefore, '後方勤務では戦況は動かない');
+  assert.equal(s.sorties, 0, '後方勤務は出撃回数に数えない');
+  const db = G.missionDebrief(s);
+  assert.equal(db.rear, true); assert.equal(db.outcomeLabel, '後方勤務'); assert.equal(db.moneyGain, 10);
+  assert.equal(G.advanceMonth(s).ok, true, '後方勤務でも月を進められる');
+  assert.equal(s.monthIdx, 1);
+  // 大作戦の月は後方勤務不可（出撃必須のまま）
+  const s2 = G.createState({ faction:'fed', seed:31 }); s2.monthIdx = 3;
+  assert.equal(G.rearDutyAvailable(s2), false);
+  assert.equal(G.rearDuty(s2, 'fleet').ok, false);
+  assert.equal(s2.missionDone, false);
+  // 最終月も不可
+  const s3 = G.createState({ faction:'fed', seed:31 }); s3.monthIdx = 15;
+  assert.equal(G.rearDuty(s3, 'fleet').ok, false);
+  // 休養・交流当番: 信頼60以上の仲間がいると成果が上がる（信頼の実利化）
+  const s4 = G.createState({ faction:'zeon', seed:31 });
+  s4.people[0].trust = 60;
+  const t0 = s4.people[1].trust;
+  assert.equal(G.rearDuty(s4, 'support-duty').ok, true);
+  assert.equal(s4.people[1].trust, t0 + 3, '信頼の厚い仲間がいると当番の信頼上昇が+3になる');
+});
+
+test('進路のソフトゲート（決定1-A）: 適性ライン・推薦・見習い', () => {
+  // 適性ライン到達 → 通常配属
+  const a = G.createState({ seed:41 }); a.monthIdx = 10; a.career.special = G.CAREER_APTITUDE_LINE;
+  assert.equal(G.careerGate(a, 'special').mode, 'full');
+  const ra = G.chooseCareer(a, 'special');
+  assert.equal(ra.ok, true); assert.equal(a.flags.careerMode, 'full');
+  assert.equal(a.assignment, '特殊部隊');
+  // 推薦（信頼50以上の仲間）→ 通常配属
+  const b = G.createState({ seed:41 }); b.monthIdx = 10; b.people[0].trust = 50;
+  const gb = G.careerGate(b, 'captain');
+  assert.equal(gb.mode, 'full'); assert.equal(gb.via, 'recommendation');
+  assert.equal(gb.recommender, b.people[0].name);
+  // どちらもなし → 見習い配属（選ぶこと自体はできる。詰みにしない）
+  const c = G.createState({ seed:41 }); c.monthIdx = 10;
+  assert.equal(G.careerGate(c, 'politician').mode, 'apprentice');
+  const rc = G.chooseCareer(c, 'politician');
+  assert.equal(rc.ok, true); assert.equal(c.flags.careerMode, 'apprentice');
+  assert.ok(c.assignment.includes('見習い'));
+});
+
+test('進路の固有解放（専用行動）は選択後に使え、見習いは効果が弱まる（決定1-A）', () => {
+  const s = G.createState({ seed:43 }); s.monthIdx = 10;
+  assert.equal(G.dailyAction(s, 'recon').ok, false, '進路未選択では専用行動は使えない');
+  s.career.special = 20;
+  G.chooseCareer(s, 'special');
+  const m0 = s.merit;
+  assert.equal(G.dailyAction(s, 'recon').ok, true);
+  assert.equal(s.merit, m0 + 2, '通常配属の偵察任務は功績+2');
+  const c = G.createState({ seed:43 }); c.monthIdx = 10;
+  G.chooseCareer(c, 'special'); // 適性0・推薦なし → 見習い
+  const cm = c.merit;
+  assert.equal(G.dailyAction(c, 'recon').ok, true);
+  assert.equal(c.merit, cm + 1, '見習い配属の偵察任務は功績+1');
+  // 艦長: 部下指導で仲間全員の信頼が上がる
+  const cap = G.createState({ seed:43 }); cap.monthIdx = 10; cap.career.captain = 15;
+  G.chooseCareer(cap, 'captain');
+  const t0 = cap.people[0].trust;
+  assert.equal(G.dailyAction(cap, 'brief').ok, true);
+  assert.equal(cap.people[0].trust, t0 + 3);
+  // 政治家: 裏工作で影響力が上がる
+  const pol = G.createState({ seed:43 }); pol.monthIdx = 10; pol.career.politician = 15;
+  G.chooseCareer(pol, 'politician');
+  const i0 = pol.influence;
+  assert.equal(G.dailyAction(pol, 'scheme').ok, true);
+  assert.equal(pol.influence, i0 + 3);
+});
+
+test('交流の実利化: 模擬戦・贈り物・師事（決定3-A／太閤 #4・#5）', () => {
+  const s = G.createState({ seed:47 });
+  const rival = s.people.find(p => p.role.includes('ライバル'));
+  const rv0 = rival.rivalry;
+  assert.equal(G.dailyAction(s, 'mock', rival.id).ok, true);
+  assert.ok(rival.rivalry > rv0, '模擬戦でライバル度が増減する（これまで不変だった値の受け皿）');
+  // 贈り物: 資金15で好感+6・信頼+2
+  const s2 = G.createState({ seed:47 });
+  const target = s2.people[0];
+  const af0 = target.affection, tr0 = target.trust, money0 = s2.money;
+  assert.equal(G.dailyAction(s2, 'gift', target.id).ok, true);
+  assert.equal(target.affection, af0 + 6);
+  assert.equal(target.trust, tr0 + 2);
+  assert.equal(s2.money, money0 - 15);
+  const poor = G.createState({ seed:47 }); poor.money = 10;
+  assert.equal(G.dailyAction(poor, 'gift', poor.people[0].id).ok, false, '資金不足では贈り物はできない（APも消費しない）');
+  assert.equal(poor.ap, 3);
+  // 師事: 信頼25未満は不可、以上で役職に応じた能力+3・適性+1
+  const s3 = G.createState({ seed:47 });
+  const mentor = s3.people.find(p => p.role.includes('整備'));
+  assert.equal(G.dailyAction(s3, 'mentor', mentor.id).ok, false, '信頼25未満では師事できない');
+  mentor.trust = 30;
+  const mech0 = s3.stats.mechanic, sp0 = s3.career.special;
+  assert.equal(G.dailyAction(s3, 'mentor', mentor.id).ok, true);
+  assert.equal(s3.stats.mechanic, mech0 + 3, '整備系への師事で整備+3');
+  assert.equal(s3.career.special, sp0 + 1, '師事で適性も+1');
+});
+
+test('恋人成立後の段階イベント3本（決定4-A）', () => {
+  const s = G.createState({ seed:53 });
+  const p = s.people[0];
+  p.affection = 39;
+  G.dailyAction(s, 'romance', p.id); // 好感+4〜8で40以上になり成立する
+  assert.equal(s.loverId, p.id);
+  assert.equal(s.flags.loverEv1, undefined, '成立した回ではイベント1はまだ起きない');
+  s.hp = 50;
+  G.dailyAction(s, 'romance', p.id);
+  assert.equal(s.flags.loverEv1, true, '成立後の最初の恋愛で休息イベントが起きる');
+  assert.ok(s.hp > 50, '休息イベントで体力が回復する');
+  // 2本目: 8か月目以降・負傷ありで見舞い
+  s.monthIdx = 9; s.ap = 3; s.injury = 30; s.hp = 60;
+  G.dailyAction(s, 'romance', p.id);
+  assert.equal(s.flags.loverEv2, true, '終盤の負傷時に見舞いイベントが起きる');
+  assert.ok(s.injury < 30, '見舞いイベントで負傷が軽くなる');
+  // 3本目: 14か月目以降で約束（flags.promise は0083間章の判定材料）
+  s.monthIdx = 14; s.ap = 3;
+  G.dailyAction(s, 'romance', p.id);
+  assert.equal(s.flags.loverEv3, true);
+  assert.equal(s.flags.promise, true);
+});
+
+test('セーブv1互換: 新フィールドは flags と任意項目で持ち、旧形式も読める', () => {
+  const s = G.createState({ seed:59 });
+  s.monthIdx = 10; s.career.captain = 12;
+  G.chooseCareer(s, 'captain');
+  assert.deepEqual(G.validateSave(s), []);
+  const parsed = G.parseState(G.serializeState(s));
+  assert.equal(parsed.flags.careerMode, 'full', '配属区分は flags 内で持つ（v1のまま）');
+  assert.equal(parsed.people[0].likes, s.people[0].likes);
+  // 旧セーブ（people.likes フィールドなし）も検証を通り、贈り物が動く
+  const old = JSON.parse(G.serializeState(G.createState({ seed:59 })));
+  for (const p of old.people) delete p.likes;
+  assert.deepEqual(G.validateSave(old), []);
+  const s2 = G.parseState(JSON.stringify(old));
+  assert.equal(G.dailyAction(s2, 'gift', s2.people[0].id).ok, true);
+});
+
+test('仕様決定（1-A/3-A/4-A）のUI配線がある（2026-12-19）', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.ok(src.includes('data-duty'), '後方勤務ボタンを描画する');
+  assert.ok(src.includes('rearDuty(state'), '後方勤務の実行を配線する');
+  assert.ok(src.includes('!a.career || state.flags.careerPath===a.career'), '専用行動は進路選択時だけ表示する');
+  assert.ok(src.includes('配属区分'), '進路カードに配属区分を表示する');
+  assert.ok(src.includes('db.rear'), 'デブリーフィングが後方勤務を表示する');
+  assert.ok(src.includes('p.likes'), '人物の好みを表示する');
+  assert.ok(css.includes('.rear-duty{'), '後方勤務エリアのスタイルがある');
+  assert.ok(css.includes('.debrief-outcome.rear{'), '後方勤務デブリーフィングのスタイルがある');
+});
+
+test('後方勤務の残り2種と境界（レビュー指摘の追加）', () => {
+  // 政策補佐: 政治家適性+1・影響力+2・資金は動かない
+  const s = G.createState({ faction:'fed', seed:61 });
+  const r = G.rearDuty(s, 'policy');
+  assert.equal(r.ok, true);
+  assert.equal(s.career.politician, 1); assert.equal(s.influence, 2);
+  assert.equal(G.missionDebrief(s).moneyGain, 0, '政策補佐は資金収入なし');
+  // 二重実行はできない
+  assert.equal(G.rearDuty(s, 'fleet').ok, false, '任務完了後の後方勤務は不可');
+  // 休養・交流当番: 信頼60以上の仲間がいなければ信頼+2
+  const s2 = G.createState({ faction:'fed', seed:61 });
+  const t0 = s2.people[0].trust, f0 = s2.fatigue = 40;
+  assert.equal(G.rearDuty(s2, 'support-duty').ok, true);
+  assert.equal(s2.people[0].trust, t0 + 2);
+  assert.equal(s2.fatigue, f0 - 15);
+});
+
+test('進路ゲートの境界と見習いの専用行動（レビュー指摘の追加）', () => {
+  // 適性9（ライン未満）・信頼49（推薦未満）では見習い
+  const s = G.createState({ seed:67 }); s.monthIdx = 10;
+  s.career.special = G.CAREER_APTITUDE_LINE - 1; s.people[0].trust = 49;
+  assert.equal(G.careerGate(s, 'special').mode, 'apprentice');
+  // 戦死した仲間は推薦者にならない
+  s.people[0].trust = 80; s.people[0].alive = false;
+  assert.equal(G.careerGate(s, 'special').mode, 'apprentice', '戦死者は推薦できない');
+  // 見習いの部下指導は信頼+1、裏工作は影響力+2
+  const cap = G.createState({ seed:67 }); cap.monthIdx = 10;
+  G.chooseCareer(cap, 'captain');
+  const t0 = cap.people[0].trust;
+  assert.equal(G.dailyAction(cap, 'brief').ok, true);
+  assert.equal(cap.people[0].trust, t0 + 1, '見習いの部下指導は信頼+1');
+  const pol = G.createState({ seed:67 }); pol.monthIdx = 10;
+  G.chooseCareer(pol, 'politician');
+  assert.equal(G.dailyAction(pol, 'scheme').ok, true);
+  assert.equal(pol.influence, 2, '見習いの裏工作は影響力+2');
+  // 旧セーブ相当（careerPath のみ・careerMode なし）は通常配属扱いで専用行動が効く
+  const old = G.createState({ seed:67 }); old.monthIdx = 10;
+  old.flags.careerPath = 'special';
+  const m0 = old.merit;
+  assert.equal(G.dailyAction(old, 'recon').ok, true);
+  assert.equal(old.merit, m0 + 2, 'careerMode 欠落時は通常配属の効果');
+});
+
+test('模擬戦の勝敗と師事の相手別効果（レビュー指摘の追加）', () => {
+  // 圧倒的に強ければ勝って功績+2・競争+4
+  const win = G.createState({ seed:71 });
+  win.stats.pilot = 100; win.stats.shoot = 100; win.stats.melee = 100;
+  const rival = win.people.find(p => p.role.includes('ライバル'));
+  const rv0 = rival.rivalry, m0 = win.merit;
+  assert.equal(G.dailyAction(win, 'mock', rival.id).ok, true);
+  assert.equal(win.merit, m0 + 2); assert.equal(rival.rivalry, rv0 + 4);
+  // 弱ければ敗れて操縦+1・競争+6
+  const lose = G.createState({ seed:71 });
+  lose.stats.pilot = 0; lose.stats.shoot = 0; lose.stats.melee = 0;
+  const rival2 = lose.people.find(p => p.role.includes('ライバル'));
+  rival2.rivalry = 95;
+  assert.equal(G.dailyAction(lose, 'mock', rival2.id).ok, true);
+  assert.equal(lose.stats.pilot, 1); assert.equal(rival2.rivalry, 100);
+  // 師事: ジオンの中隊長（オルグ）は政治+3・政治家適性+1（派閥色の強い相手）
+  const z = G.createState({ faction:'zeon', seed:71 });
+  const org = z.people.find(p => p.name === 'オルグ・ゼイン');
+  org.trust = 50;
+  const pol0 = z.stats.politics, apt0 = z.career.politician;
+  assert.equal(G.dailyAction(z, 'mentor', org.id).ok, true);
+  assert.equal(z.stats.politics, pol0 + 3);
+  assert.equal(z.career.politician, apt0 + 1);
+});
+
+test('恋人イベントは二重発火しない（レビュー指摘の追加）', () => {
+  const s = G.createState({ seed:73 });
+  const p = s.people[0];
+  p.affection = 45; p.trust = 30;
+  s.loverId = p.id; p.romance = true;
+  const r1 = G.dailyAction(s, 'romance', p.id);
+  assert.ok(r1.message.includes('休暇を共に過ごした'), '1回目は休息イベント');
+  const r2 = G.dailyAction(s, 'romance', p.id);
+  assert.ok(r2.message.includes('穏やかな時間'), '2回目は通常の恋愛に戻る（イベントは1回だけ）');
+  const evCount = s.log.filter(l => l.text.includes('恋人イベント')).length;
+  assert.equal(evCount, 1);
 });
 
 console.log('All', passed, 'tests passed');
