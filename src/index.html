@@ -28,7 +28,7 @@
   <h3>戦況報告</h3><p id="war-report"></p>
   <p id="message" role="status"></p>
   <h3>日常行動（月3回）</h3>
-  <label>相手 <select id="person-select"></select></label>
+  <p class="picker-head">話す相手（交流・恋愛の対象）</p><div id="person-picker" class="person-picker"></div>
   <label>進路磨きの方向 <select id="career-select"><option value="special">特殊部隊</option><option value="captain">艦長</option><option value="politician">政治家</option></select></label>
   <div id="daily-actions" class="actions"></div>
   <img class="asset-img scene-banner" data-asset="lounge" alt="宇宙コロニーのラウンジから見た緑の大地のイラスト">
@@ -36,12 +36,14 @@
   <img class="asset-img scene-banner" data-asset="hangar" alt="人型機動兵器の格納庫のイラスト">
   <h3>出撃</h3><div id="mission"></div><div id="battle"></div>
   <div id="career-box"></div>
+  <h3>人生記録</h3><div id="game-records"></div>
+  <h3>記録</h3><div id="log"></div>
+  <div class="save-zone">
   <h3>セーブ</h3>
   <label>手動スロット <select id="slot-select"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
   <button id="save-manual">手動セーブ</button><button id="back-title">タイトルへ</button>
   <div id="game-saves"></div>
-  <h3>人生記録</h3><div id="game-records"></div>
-  <h3>記録</h3><div id="log"></div>
+  </div>
 </section>
 </main>
 <script src="assets.js"></script>
