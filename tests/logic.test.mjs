@@ -985,4 +985,222 @@ test('恋人イベントは二重発火しない（レビュー指摘の追加�
   assert.equal(evCount, 1);
 });
 
+test('恋人成立は交流・贈り物でも起き、成立イベントの場面が返る（第5弾・項目1）', () => {
+  // 旧仕様では成立判定が恋愛行動の中にしか無く、交流/贈り物で好感100でも恋人にならなかった（再現確認済み）
+  const viaSocial = G.createState({ seed: 101 });
+  const ps = viaSocial.people[0]; ps.affection = 39;
+  const rs = G.dailyAction(viaSocial, 'social', ps.id);
+  assert.equal(viaSocial.loverId, ps.id, '交流で好感40以上になれば恋人が成立する');
+  assert.ok(rs.message.includes('想いを告げた'), '成立イベント（告白の場面）がメッセージに出る: ' + rs.message);
+  assert.ok(rs.message.includes('恋人になった'), '成立したことが文面で分かる');
+  assert.equal(viaSocial.flags.loverSince, 0, '成立した月が flags に残る');
+  assert.ok(viaSocial.log.some(l => l.text.includes('恋人になった')), '人生の記録（ログ）にも残る');
+  // 贈り物経由でも成立する
+  const viaGift = G.createState({ seed: 102 });
+  const pg = viaGift.people[0]; pg.affection = 35; viaGift.money = 100;
+  const rg = G.dailyAction(viaGift, 'gift', pg.id);
+  assert.equal(viaGift.loverId, pg.id, '贈り物で好感40以上になれば恋人が成立する');
+  assert.ok(rg.message.includes('恋人になった'));
+  // 好感40未満では成立しない
+  const low = G.createState({ seed: 103 });
+  const pl = low.people[0]; pl.affection = 30; low.money = 100;
+  G.dailyAction(low, 'gift', pl.id);
+  assert.equal(low.loverId, null, '好感40未満では成立しない');
+  // 成立後イベントは、交流経由で成立しても恋愛で進む
+  viaSocial.ap = 3;
+  G.dailyAction(viaSocial, 'romance', ps.id);
+  assert.equal(viaSocial.flags.loverEv1, true, '交流経由の成立でも段階イベントが起きる');
+});
+
+test('恋人がいる状態で別人へ恋愛すると、進展しない理由が表示される（第5弾・項目1）', () => {
+  const s = G.createState({ seed: 104 });
+  const p1 = s.people[0], p2 = s.people[1];
+  p1.affection = 50;
+  G.dailyAction(s, 'romance', p1.id);
+  assert.equal(s.loverId, p1.id);
+  p2.affection = 60;
+  const r = G.dailyAction(s, 'romance', p2.id);
+  assert.equal(s.loverId, p1.id, '恋人は乗り換わらない');
+  assert.ok(r.message.includes('すでに' + p1.name + 'と恋人だ'), '理由が表示される: ' + r.message);
+});
+
+test('恋人イベントの案内（loverEventHint）は発火条件と一致する（第5弾・項目1）', () => {
+  const s = G.createState({ seed: 105 });
+  const p = s.people[0];
+  assert.equal(G.loverEventHint(s, p), '', '恋人でなければ案内は出ない');
+  s.loverId = p.id; p.romance = true;
+  assert.ok(G.loverEventHint(s, p).includes('休息'), '最初は休息イベントが案内される');
+  s.flags.loverEv1 = true;
+  assert.ok(G.loverEventHint(s, p).includes('見舞い'), '休息の次は見舞い');
+  s.flags.loverEv2 = true;
+  assert.ok(G.loverEventHint(s, p).includes('約束'), '見舞いの次は約束（時期の案内つき）');
+  s.monthIdx = 14;
+  assert.ok(G.loverEventHint(s, p).includes('約束'), '12月以降も約束が案内される');
+  s.flags.loverEv3 = true;
+  assert.ok(G.loverEventHint(s, p).includes('すべて経験した'), '全て終えたら完了の案内');
+  // 優先順位: 12月以降で休息が未経験でも、発火順（約束が先）に合わせて約束が案内される
+  const s2 = G.createState({ seed: 106 });
+  const q = s2.people[0];
+  s2.loverId = q.id; q.romance = true; s2.monthIdx = 14;
+  assert.ok(G.loverEventHint(s2, q).includes('約束'), '終盤は約束が先に案内される（実装の優先順位どおり）');
+});
+
+test('影響力の使い所: 働きかけと進言（連邦でも消費できる）（第5弾・項目2）', () => {
+  // 旧仕様では影響力の消費はジオンの補給調達だけだった
+  const s = G.createState({ faction: 'fed', seed: 107 });
+  s.influence = 10; s.supply = 50;
+  const r1 = G.dailyAction(s, 'lobby');
+  assert.equal(r1.ok, true, '連邦でも働きかけができる');
+  assert.equal(s.influence, 6, '影響力-4');
+  assert.equal(s.supply, 59, '補給+9');
+  const r2 = G.dailyAction(s, 'petition');
+  assert.equal(r2.ok, true);
+  assert.equal(s.influence, 0, '影響力-6');
+  assert.equal(s.merit, 2, '功績+2');
+  assert.equal(s.favor, 13, '好感+3');
+  // 影響力不足では失敗し、APも影響力も消費しない
+  const poor = G.createState({ faction: 'fed', seed: 108 });
+  poor.influence = 3;
+  const rf = G.dailyAction(poor, 'lobby');
+  assert.equal(rf.ok, false); assert.equal(poor.ap, 3); assert.equal(poor.influence, 3);
+  const rf2 = G.dailyAction(poor, 'petition');
+  assert.equal(rf2.ok, false); assert.equal(poor.ap, 3);
+  // 補給満タンでは働きかけできない
+  const full = G.createState({ faction: 'zeon', seed: 109 });
+  full.influence = 20; full.supply = 100;
+  assert.equal(G.dailyAction(full, 'lobby').ok, false);
+  assert.equal(full.influence, 20, '失敗時は消費しない');
+});
+
+test('整備は補給を消費せず、回復量は整備の腕で変わり、補給0でも立て直せる（第5弾・項目3）', () => {
+  const s = G.createState({ faction: 'zeon', seed: 110 });
+  s.unit.condition = 0; s.supply = 50; s.stats.mechanic = 15;
+  const r = G.dailyAction(s, 'maintenance');
+  assert.equal(r.ok, true);
+  assert.equal(s.supply, 50, '整備では補給を消費しない');
+  assert.ok(s.unit.condition > 0, '整備で機体状態が回復する');
+  // 腕の差が回復量に出る（同条件・同種）
+  const low = G.createState({ faction: 'zeon', seed: 110 });
+  low.unit.condition = 0; low.supply = 50; low.stats.mechanic = 10;
+  G.dailyAction(low, 'maintenance');
+  const high = G.createState({ faction: 'zeon', seed: 110 });
+  high.unit.condition = 0; high.supply = 50; high.stats.mechanic = 90;
+  G.dailyAction(high, 'maintenance');
+  assert.ok(high.unit.condition > low.unit.condition, '整備が高いほど回復量が大きい: ' + low.unit.condition + ' -> ' + high.unit.condition);
+  // 補給0でも、腕があれば回復する（詰まない）
+  const dry = G.createState({ faction: 'zeon', seed: 110 });
+  dry.unit.condition = 0; dry.supply = 0; dry.stats.mechanic = 90;
+  G.dailyAction(dry, 'maintenance');
+  assert.ok(dry.unit.condition >= 30, '補給0でも整備の腕で回復する: ' + dry.unit.condition);
+});
+
+test('整備の腕が仲間と機体被害に効く（第5弾・項目3）', () => {
+  // 戦術SLG: 僚機HPに整備×0.25が加わる
+  const a = G.createState({ faction: 'fed', seed: 111 }); a.monthIdx = 3; a.stats.mechanic = 0;
+  const b = G.createState({ faction: 'fed', seed: 111 }); b.monthIdx = 3; b.stats.mechanic = 100;
+  const allyA = G.createTactical(a).units.find(u => u.id === 'ally1');
+  const battleB = G.createTactical(b);
+  const allyB = battleB.units.find(u => u.id === 'ally1');
+  assert.equal(allyB.hp - allyA.hp, 25, '整備100で僚機HP+25');
+  assert.ok(battleB.log.some(l => l.includes('僚機HP+25')), '戦術ログにも整備の効果が出る');
+  // 局面戦闘: 整備100で機体被害が10軽減される（同種・同条件の比較）
+  const c = G.createState({ faction: 'zeon', seed: 3 }); c.stats.mechanic = 0;
+  const rc = G.resolveEncounter(c, 'front');
+  const d = G.createState({ faction: 'zeon', seed: 3 }); d.stats.mechanic = 100;
+  const rd = G.resolveEncounter(d, 'front');
+  assert.equal(rc.result.unitDamage - rd.result.unitDamage, 10, '整備100で機体被害-10: ' + rc.result.unitDamage + ' -> ' + rd.result.unitDamage);
+});
+
+test('資金の使い所: 奢り・追加整備・特別教練（第5弾・項目4）', () => {
+  // 旧仕様の資金消費は補給調達（30）と贈り物（15）だけだった
+  const s = G.createState({ faction: 'fed', seed: 112 });
+  s.money = 200;
+  const trustBefore = s.people.map(p => p.trust);
+  const r1 = G.dailyAction(s, 'treat');
+  assert.equal(r1.ok, true);
+  assert.equal(s.money, 180, '奢りで資金-20');
+  assert.ok(s.people.every((p, i) => p.trust === trustBefore[i] + 3), '全員の信頼+3');
+  // 追加整備は補給に依存せず回復する
+  s.unit.condition = 10; s.supply = 0;
+  const r2 = G.dailyAction(s, 'tuning');
+  assert.equal(r2.ok, true);
+  assert.equal(s.money, 140, '追加整備で資金-40');
+  assert.equal(s.unit.condition, 50, '補給0でも機体状態+40');
+  // 特別教練は操縦・射撃が確実に伸びる
+  const pilotBefore = s.stats.pilot, shootBefore = s.stats.shoot;
+  const r3 = G.dailyAction(s, 'lesson');
+  assert.equal(r3.ok, true);
+  assert.equal(s.money, 110, '特別教練で資金-30');
+  assert.equal(s.stats.pilot, pilotBefore + 2); assert.equal(s.stats.shoot, shootBefore + 2);
+  // 資金不足・満全では失敗し、APも資金も消費しない
+  const poor = G.createState({ seed: 113 }); poor.money = 10;
+  assert.equal(G.dailyAction(poor, 'treat').ok, false);
+  assert.equal(G.dailyAction(poor, 'tuning').ok, false);
+  assert.equal(G.dailyAction(poor, 'lesson').ok, false);
+  assert.equal(poor.ap, 3); assert.equal(poor.money, 10);
+  const full = G.createState({ seed: 114 }); full.money = 100; full.unit.condition = 100;
+  assert.equal(G.dailyAction(full, 'tuning').ok, false, '機体状態が万全なら追加整備はできない');
+  assert.equal(full.money, 100);
+});
+
+test('UI改善第5弾の配線がある（片山テストプレイ指摘 2026-12-19 第5弾）', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  for (const id of ['lobby', 'petition', 'treat', 'tuning', 'lesson']) {
+    assert.ok(src.includes("id:'" + id + "'"), '新行動 ' + id + ' が定義されている');
+  }
+  assert.ok(src.includes('tryEstablishLover(state, p)'), '成立判定が交流・贈り物・恋愛の各経路から呼ばれる');
+  assert.ok(src.includes('loverEventHint(state, p)'), '人物欄に恋人イベントの案内が出る');
+  assert.ok(css.includes('.lover-hint'), '恋人イベント案内のスタイルがある');
+  // 行動の説明（desc）と実装の数値が食い違わないこと
+  const lobby = G.DAILY_ACTIONS.find(a => a.id === 'lobby');
+  assert.ok(lobby.desc.includes('影響力4') && lobby.desc.includes('補給+9'));
+  const tuning = G.DAILY_ACTIONS.find(a => a.id === 'tuning');
+  assert.ok(tuning.desc.includes('資金40') && tuning.desc.includes('+40'));
+  const petition = G.DAILY_ACTIONS.find(a => a.id === 'petition');
+  assert.ok(petition.desc.includes('影響力6') && petition.desc.includes('功績+2'));
+  const treat = G.DAILY_ACTIONS.find(a => a.id === 'treat');
+  assert.ok(treat.desc.includes('資金20') && treat.desc.includes('信頼+3'));
+  const lesson = G.DAILY_ACTIONS.find(a => a.id === 'lesson');
+  assert.ok(lesson.desc.includes('資金30') && lesson.desc.includes('射撃+2'));
+  const maintenance = G.DAILY_ACTIONS.find(a => a.id === 'maintenance');
+  assert.ok(!maintenance.desc.includes('補給-3'), '整備の説明から補給消費が消えている');
+});
+
+test('第5弾の境界: 奢りでは成立せず、終盤の成立は約束へ進まず、進言で昇進する（レビュー指摘の追加）', () => {
+  // 奢り（集団への働きかけ）では好感が40に届いても恋人は成立しない（意図的な仕様）
+  const s = G.createState({ seed: 121 }); s.money = 100;
+  const p = s.people[0]; p.affection = 39;
+  G.dailyAction(s, 'treat');
+  assert.ok(p.affection >= 40, '奢りで好感は40に届く');
+  assert.equal(s.loverId, null, '奢りでは恋人は成立しない');
+  // 終盤（14か月目）に恋愛で成立した回は、その場で約束イベントへは進まない
+  const late = G.createState({ seed: 122 }); late.monthIdx = 14;
+  const lp = late.people[0]; lp.affection = 39;
+  G.dailyAction(late, 'romance', lp.id);
+  assert.equal(late.loverId, lp.id);
+  assert.equal(late.flags.loverEv3, undefined, '成立した回では約束イベントは起きない');
+  assert.equal(late.flags.promise, undefined);
+  // すでに恋人がいる状態で別人へ交流・贈り物をしても、恋人と成立月は変わらない
+  const s2 = G.createState({ seed: 123 }); s2.money = 100;
+  const a = s2.people[0], b = s2.people[1];
+  a.affection = 50; G.dailyAction(s2, 'romance', a.id);
+  const since = s2.flags.loverSince;
+  b.affection = 60;
+  G.dailyAction(s2, 'gift', b.id);
+  assert.equal(s2.loverId, a.id, '恋人は変わらない');
+  assert.equal(s2.flags.loverSince, since, '成立月も変わらない');
+  // 進言の功績+2で昇進することがある
+  const s3 = G.createState({ seed: 124 });
+  s3.merit = 9; s3.influence = 6; // 次の階級まで功績10
+  const r3 = G.dailyAction(s3, 'petition');
+  assert.equal(r3.ok, true);
+  assert.equal(s3.rankIdx, 1, '進言の功績で昇進する');
+  // 機体被害の軽減は負値にならない（元の被害3・整備100 → 0）
+  const s4 = G.createState({ faction: 'zeon', seed: 1 }); s4.stats.mechanic = 100;
+  const r4 = G.resolveEncounter(s4, 'retreat');
+  assert.equal(r4.result.unitDamage, 0, '軽減後も機体被害は0未満にならない');
+});
+
 console.log('All', passed, 'tests passed');

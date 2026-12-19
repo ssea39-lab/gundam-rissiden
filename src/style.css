@@ -45,3 +45,6 @@ details.fold>summary{cursor:pointer;font-size:1.17em;font-weight:700;padding:6px
 .debrief-outcome.rear{color:#90cdf4}
 .rear-duty{margin:10px 0;padding:10px 12px;border:1px dashed #3b5a80;border-radius:8px;background:#101c2c}
 .rear-duty h4{margin:0 0 6px}
+
+/* ===== UI改善第5弾（2026-12-19: 恋人イベント・影響力/資金の使い所・整備士） ===== */
+.lover-hint{color:#fbb6ce;font-size:.85rem}

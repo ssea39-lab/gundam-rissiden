@@ -132,6 +132,34 @@ return promoted;
 }
 function paintUnlocked(state) { return state.merit >= 25 || state.rankIdx >= 2;}
 function findPerson(state, id) { return state.people.find(p => p.id === id) || null;}
+/* 恋人成立の判定（共通ヘルパー）。好感が40以上になった相手とは、その場で恋人になる。
+   旧仕様では成立判定が「恋愛」行動の中にしか無く、交流や贈り物で好感を100まで上げても
+   恋人にならず、成立イベントも成立後イベントも一切起きなかった（片山指摘 2026-12-19 第5弾・項目1）。
+   好感が増える直接の交流（交流・贈り物・恋愛）すべての直後でこの判定を通す。
+   成立時は一文の通知ではなく、告白の場面として返す（成立イベント）。士気+8は旧・恋愛経由の成立時と揃える。
+   flags.loverSince は成立した月（表示・将来の間章判定用に flags 内で持つ。セーブv1のまま）。 */
+function tryEstablishLover(state, p) {
+if (!p || !p.alive || state.loverId || p.affection < 40) return null;
+state.loverId = p.id; p.romance = true;
+state.flags.loverSince = state.monthIdx;
+state.morale = clamp(state.morale + 8, 0, 100);
+addLog(state, p.name + 'と恋人になった。', 'life');
+return '休暇の夕方、' + p.name + 'に想いを告げた。' + p.name + 'は少し驚いたあと、照れたように微笑んでうなずいた。――' + p.name + 'と恋人になった。';
+}
+/* 恋人イベントの進み具合と次に起きる条件の案内（表示専用・純粋関数）。
+   成立後イベントは「恋愛」行動で一緒に過ごしたときにだけ進むため、条件が見えないと
+   「イベントが無い」ように見えた（片山指摘 2026-12-19 第5弾・項目1）。発火の優先順位
+   （約束→休息→見舞い）と条件をそのまま言葉にして返す。 */
+function loverEventHint(state, p) {
+if (!p || !p.alive || state.loverId !== p.id) return '';
+if (!state.flags.loverEv3 && state.monthIdx >= 14) return '恋人イベント：次は「最終決戦前夜の約束」（恋愛で一緒に過ごすと起きる）';
+if (!state.flags.loverEv1) return '恋人イベント：次は「休息」（恋愛で一緒に過ごすと起きる）';
+if (!state.flags.loverEv2) return state.monthIdx >= 8
+? '恋人イベント：次は「見舞い」（負傷15以上か体力70以下のときに、恋愛で一緒に過ごすと起きる）'
+: '恋人イベント：次は「見舞い」（U.C.0079年6月以降、負傷15以上か体力70以下のときに、恋愛で一緒に過ごすと起きる）';
+if (!state.flags.loverEv3) return '恋人イベント：次は「最終決戦前夜の約束」（U.C.0079年12月以降に、恋愛で一緒に過ごすと起きる）';
+return '恋人イベント：3つすべて経験した';
+}
 
 /* 日常行動。desc は「選ぶ前に効果が分かる」形で、実装値（dailyAction の増減）と一致させる。
    career フィールドがある行動は、その進路を選んだときだけ解放される専用行動（進路の固有解放、決定1-A）。
@@ -139,16 +167,21 @@ function findPerson(state, id) { return state.people.find(p => p.id === id) || n
 const DAILY_ACTIONS = [
 { id:'training', name:'訓練', desc:'操縦+2〜4・射撃/格闘+1〜3、疲労+12'},
 { id:'study', name:'勉強', desc:'知略+2〜4・指揮+1〜3、艦長適性+1'},
-{ id:'social', name:'交流', desc:'相手の信頼+3〜6・好感+1〜4、魅力+1（相手を選ぶ）。信頼50以上は進路の推薦、60以上は交流当番の成果に効く'},
+{ id:'social', name:'交流', desc:'相手の信頼+3〜6・好感+1〜4、魅力+1（相手を選ぶ）。好感40以上で恋人成立。信頼50以上は進路の推薦、60以上は交流当番の成果に効く'},
 { id:'romance', name:'恋愛', desc:'相手の好感+4〜8・信頼+2、士気+8（相手を選ぶ）。好感40以上で恋人成立、恋人とは段階イベントが起きる'},
-{ id:'maintenance', name:'整備', desc:'機体状態を回復（補給で変動）、整備+1〜3、補給-3'},
+{ id:'maintenance', name:'整備', desc:'機体状態を回復（整備が高いほど大きく回復し、補給でも変動。補給は消費しない）、整備+1〜3'},
 { id:'procure', name:'補給調達', desc:'資金30で補給+12〜18（ジオンは影響力3も必要で+7〜11）'},
 { id:'faction', name:'派閥工作', desc:'政治+2〜4・好感+2〜5・影響力+1〜4、政治家適性+1（ジオンは補給-2）'},
+{ id:'lobby', name:'働きかけ', desc:'影響力4で物資の優先配分を受ける（補給+9）。影響力は派閥工作・政策補佐・裏工作で増える'},
+{ id:'petition', name:'進言', desc:'影響力6で上層部に進言し、評価を得る（功績+2・好感+3）'},
 { id:'rest', name:'休暇', desc:'疲労-30・負傷-15・体力+15・士気+6'},
 { id:'career', name:'進路磨き', desc:'選んだ方向の適性+2・関連能力+2。適性は進路の配属区分（通常/見習い）と0083編の具体化に効く'},
 { id:'mock', name:'模擬戦', desc:'ライバルと腕試し（相手を選ぶ）。勝利で功績+2・士気+4、敗北でも操縦+1。競争+4〜6・信頼+1'},
-{ id:'gift', name:'贈り物', desc:'資金15で相手の好みに合う贈り物をする（相手を選ぶ）。好感+6・信頼+2'},
+{ id:'gift', name:'贈り物', desc:'資金15で相手の好みに合う贈り物をする（相手を選ぶ）。好感+6・信頼+2。好感40以上で恋人成立'},
 { id:'mentor', name:'師事', desc:'仲間に教えを請う（相手を選ぶ・信頼25以上）。相手に応じた能力+3と適性+1'},
+{ id:'treat', name:'奢り', desc:'資金20で仲間に奢る。全員の信頼+3・好感+1、士気+4'},
+{ id:'tuning', name:'追加整備', desc:'資金40で部品を私費購入し、機体状態+40（補給に依存しない大回復）、整備+1'},
+{ id:'lesson', name:'特別教練', desc:'資金30で私費の教官を雇う。操縦+2・射撃+2'},
 { id:'recon', name:'偵察任務', desc:'特殊部隊専用：功績+2（見習い+1）・知略+1', career:'special'},
 { id:'brief', name:'部下指導', desc:'艦長専用：仲間全員の信頼+3（見習い+1）・指揮+1', career:'captain'},
 { id:'scheme', name:'裏工作', desc:'政治家専用：影響力+3・好感+2（見習いは影響力+2・好感+1）・政治+1', career:'politician'},
@@ -167,6 +200,13 @@ if (actionId === 'procure' && state.money < 30) return { ok:false, message:'資�
 if (actionId === 'procure' && state.faction === 'zeon' && state.influence < 3) return { ok:false, message:'調達のツテがない（ジオンの補給調達には影響力3が必要。派閥工作で人脈を作ろう）。'};
 if (action.career && state.flags.careerPath !== action.career) return { ok:false, message:'この行動は進路「' + ({special:'特殊部隊',captain:'艦長',politician:'政治家'})[action.career] + '」を選ぶと解放される専用行動。'};
 if (actionId === 'gift' && state.money < 15) return { ok:false, message:'資金が足りない（贈り物には資金15が必要）。'};
+if (actionId === 'lobby' && state.supply >= 100) return { ok:false, message:'補給はすでに満タンだ。'};
+if (actionId === 'lobby' && state.influence < 4) return { ok:false, message:'人脈が足りない（働きかけには影響力4が必要。派閥工作・政策補佐・裏工作で影響力を高めよう）。'};
+if (actionId === 'petition' && state.influence < 6) return { ok:false, message:'発言力が足りない（進言には影響力6が必要。派閥工作・政策補佐・裏工作で影響力を高めよう）。'};
+if (actionId === 'treat' && state.money < 20) return { ok:false, message:'資金が足りない（奢りには資金20が必要）。'};
+if (actionId === 'tuning' && state.money < 40) return { ok:false, message:'資金が足りない（追加整備には資金40が必要）。'};
+if (actionId === 'tuning' && state.unit.condition >= 100) return { ok:false, message:'機体状態はすでに万全だ。'};
+if (actionId === 'lesson' && state.money < 30) return { ok:false, message:'資金が足りない（特別教練には資金30が必要）。'};
 if (actionId === 'mentor') {
 const mp = targetId? findPerson(state, targetId): null;
 if (!mp || !mp.alive) return { ok:false, message:'師事する相手がいない。'};
@@ -201,6 +241,9 @@ p.trust = clamp(p.trust + randInt(state, 3, 6), 0, 100);
 p.affection = clamp(p.affection + randInt(state, 1, 4), 0, 100);
 state.stats.charm = clamp(state.stats.charm + 1, 0, 100);
 message = p.name + 'と話した。「' + p.lines[randInt(state, 0, p.lines.length - 1)] + '」';
+/* 好感が40以上になったら、その場で恋人成立イベントが起きる（交流経由でも成立する） */
+const scene = tryEstablishLover(state, p);
+if (scene) message += ' ' + scene;
 } else message = '話す相手がいなかった。';
 break;
 }
@@ -210,11 +253,10 @@ if (p && p.alive) {
 const wasLover = state.loverId === p.id;
 p.affection = clamp(p.affection + randInt(state, 4, 8), 0, 100);
 p.trust = clamp(p.trust + 2, 0, 100);
-if (p.affection >= 40 &&!state.loverId) {
-state.loverId = p.id; p.romance = true;
-addLog(state, p.name + 'と恋人になった。', 'life');
-message = p.name + 'と恋人になった。';
-state.morale = clamp(state.morale + 8, 0, 100);
+const established = tryEstablishLover(state, p);
+if (established) {
+/* 恋人成立そのもののイベント（告白の場面）。成立した回は段階イベントには進まない */
+message = established;
 } else if (wasLover && state.monthIdx >= 14 && !state.flags.loverEv3) {
 /* 恋人成立後の段階イベント（決定4-A、0079分は3本）。効果は回復・士気・約束フラグなど戦闘式に触れない範囲に限る。
    休息: 成立後の最初の回。見舞い: monthIdx>=8（U.C.0079年6月以降）に傷や疲れがあるとき。
@@ -239,18 +281,26 @@ state.injury = clamp(state.injury - 20, 0, 100);
 state.morale = clamp(state.morale + 5, 0, 100);
 message = p.name + 'が見舞いに来てくれた。帰る場所があることが、支えになった。';
 addLog(state, p.name + 'の見舞いを受けた（恋人イベント）。', 'life');
-} else { message = p.name + 'と穏やかな時間を過ごした。'; state.morale = clamp(state.morale + 8, 0, 100); }
+} else { message = p.name + 'と穏やかな時間を過ごした。'; state.morale = clamp(state.morale + 8, 0, 100);
+/* すでに恋人がいる相手以外への恋愛は進展しない。その理由を伝える（無言で「何も起きない」ように見せないため） */
+if (state.loverId && state.loverId !== p.id && p.affection >= 40) {
+const lover = findPerson(state, state.loverId);
+message += '（すでに' + (lover? lover.name: '恋人') + 'と恋人だ。今はその人を大切にしたい）';
+} }
 } else message = '相手がいなかった。';
 break;
 }
 case 'maintenance': {
 state.stats.mechanic = clamp(state.stats.mechanic + randInt(state, 1, 3), 0, 100);
-const recovery = Math.round(25 * (0.4 + state.supply / 100 * 0.6));
+/* 整備は人手の仕事なので補給を消費しない。旧仕様は補給-3で、「整備するほど補給が減り、
+   補給が減るほど回復量も減る」悪循環があり、整備士プレイが詰んだ（片山指摘 2026-12-19 第5弾・項目3）。
+   回復量は整備の腕と補給の両方で決まる: 10 + 整備×0.25 + 補給×0.12。
+   腕のある整備士は補給が細っても立て直せ、整備の能力値が初めて回復量に効くようになった。 */
+const recovery = Math.round(10 + state.stats.mechanic * 0.25 + state.supply * 0.12);
 const conditionBefore = state.unit.condition;
 state.unit.condition = clamp(state.unit.condition + recovery, 0, 100);
-state.supply = clamp(state.supply - 3, 0, 100);
 /* メッセージの数値は上限クランプ後の実回復量にする（フィードバックの変化チップと食い違わないため） */
-message = '機体の整備が進み、状態が' + (state.unit.condition - conditionBefore) + '回復した。' + (recovery < 25? '（補給不足で回復量が減っている）': '');
+message = '機体の整備が進み、状態が' + (state.unit.condition - conditionBefore) + '回復した。';
 break;
 }
 case 'procure': {
@@ -273,6 +323,28 @@ state.influence = clamp(state.influence + randInt(state, 1, 4), 0, 100);
 state.career.politician += 1;
 if (state.faction === 'zeon') state.supply = clamp(state.supply - 2, 0, 100);
 message = '派閥との交渉で足場を固めた。';
+break;
+}
+case 'lobby': {
+/* 影響力の使い所（連邦にも消費先を作る。片山指摘 2026-12-19 第5弾・項目2）。
+   旧仕様では影響力の消費はジオンの補給調達（-3）だけで、連邦では貯まる一方だった。
+   人脈で物資の優先配分を受ける。効率は補給調達（資金30→+12〜18）より抑えめにし、
+   影響力を貯める行動（派閥工作など）のAPと合わせて釣り合わせる。 */
+state.influence = clamp(state.influence - 4, 0, 100);
+const supplyBefore = state.supply;
+state.supply = clamp(state.supply + 9, 0, 100);
+message = '人脈を使って物資の優先配分を受けた。補給が' + (state.supply - supplyBefore) + '回復した（影響力-4）。';
+break;
+}
+case 'petition': {
+/* 影響力の使い所その2: 上層部への進言で評価（功績）を得る。影響力6→功績+2は、
+   影響力を貯める手間（派閥工作2〜3回分）に見合うよう、専用行動の偵察任務（功績+2/回）より効率を落としている。 */
+state.influence = clamp(state.influence - 6, 0, 100);
+state.merit += 2;
+const favorBefore = state.favor;
+state.favor = clamp(state.favor + 3, 0, 100);
+checkPromotion(state);
+message = '上層部に進言し、認められた。功績+2・好感+' + (state.favor - favorBefore) + '（影響力-6）。';
 break;
 }
 case 'rest': {
@@ -323,6 +395,9 @@ state.money -= 15;
 p.affection = clamp(p.affection + 6, 0, 100);
 p.trust = clamp(p.trust + 2, 0, 100);
 message = p.name + 'の好み（' + (p.likes || '小物') + '）に合う贈り物をした（資金-15）。好感+6・信頼+2。';
+/* 好感が40以上になったら、その場で恋人成立イベントが起きる（贈り物経由でも成立する） */
+const scene = tryEstablishLover(state, p);
+if (scene) message += ' ' + scene;
 } else message = '贈る相手がいなかった。';
 break;
 }
@@ -369,6 +444,38 @@ state.influence = clamp(state.influence + (apprentice? 2: 3), 0, 100);
 state.favor = clamp(state.favor + (apprentice? 1: 2), 0, 100);
 state.stats.politics = clamp(state.stats.politics + 1, 0, 100);
 message = '裏工作で根回しを進めた。影響力+' + (apprentice? 2: 3) + '・好感+' + (apprentice? 1: 2) + '・政治+1。' + (apprentice? '（見習い配属のため効果は小幅）': '');
+break;
+}
+case 'treat': {
+/* 資金の使い所（片山指摘 2026-12-19 第5弾・項目4）。旧仕様の資金消費は補給調達と贈り物だけだった。
+   奢りは集団への働きかけなので、恋人成立の判定は通さない（成立は個人との交流でのみ起きる）。 */
+state.money -= 20;
+for (const p of state.people) if (p.alive) { p.trust = clamp(p.trust + 3, 0, 100); p.affection = clamp(p.affection + 1, 0, 100); }
+state.morale = clamp(state.morale + 4, 0, 100);
+message = '食堂で仲間に奢った。全員の信頼+3・好感+1、士気+4（資金-20）。';
+break;
+}
+case 'tuning': {
+/* 資金の使い所: 部品を私費で買う追加整備。通常の整備と違い、回復量が補給にも整備の腕にも依存しない
+   固定の大回復（+40）のため、補給が尽きた局面でも機体を立て直せる（整備士プレイの詰み対策も兼ねる）。
+   無料の整備は腕と補給が揃えば近づくが、固定+40は序盤〜中盤のどの局面でも最大級の回復として差別化する。 */
+state.money -= 40;
+const conditionBefore = state.unit.condition;
+const mechanicBefore = state.stats.mechanic;
+state.unit.condition = clamp(state.unit.condition + 40, 0, 100);
+state.stats.mechanic = clamp(state.stats.mechanic + 1, 0, 100);
+message = '私費で部品を買い、機体を追加整備した。状態が' + (state.unit.condition - conditionBefore) + '回復し、整備が' + (state.stats.mechanic - mechanicBefore) + '上がった（資金-40）。';
+break;
+}
+case 'lesson': {
+/* 資金の使い所: 私費の特別教練。訓練（無料・操縦+2〜4と射撃/格闘+1〜3）と重なるが、
+   こちらは操縦と射撃の両方が確実に+2伸びる「買う成長」として差別化する。 */
+state.money -= 30;
+const pilotBefore = state.stats.pilot;
+const shootBefore = state.stats.shoot;
+state.stats.pilot = clamp(state.stats.pilot + 2, 0, 100);
+state.stats.shoot = clamp(state.stats.shoot + 2, 0, 100);
+message = '私費で教官を雇い、特別教練を受けた。操縦が' + (state.stats.pilot - pilotBefore) + '、射撃が' + (state.stats.shoot - shootBefore) + '上がった（資金-30）。';
 break;
 }
 case 'paint': {
@@ -503,6 +610,10 @@ const base = s.pilot * 0.4 + s.shoot * 0.3 + s.melee * 0.2 + s.command * 0.1 + s
 return base * conditionFactor * supplyFactor + paintBonus + moraleBonus + ntBonus - fatiguePenalty - injuryPenalty;
 }
 function applyCombatResult(state, result) {
+/* 整備の腕は戦闘後の機体被害も抑える（現場整備の工夫で致命的な損傷を避ける）。
+   整備10ごとに被害-1、最大-10。result.unitDamage 自体を書き換えるため、
+   デブリーフィングの表示値とも一致する。整備の能力値が効く先のひとつ（項目3）。 */
+result.unitDamage = clamp(result.unitDamage - Math.min(10, Math.floor(state.stats.mechanic / 10)), 0, 70);
 state.sorties += 1;
 state.merit += result.merit;
 state.kills += result.kills;
@@ -588,7 +699,11 @@ const power = combatPower(state);
 const playerHp = Math.round(45 + power * 0.55);
 const playerAtk = Math.round(10 + power * 0.22);
 const playerMove = state.unit.speed >= 60? 3: 2;
-const allyHp = Math.round(30 + state.unit.power * 0.45);
+/* 僚機のHPには整備の腕が効く（出撃前の仕上げ）。旧仕様では整備の能力値がどこにも効かず、
+   整備士が仲間のために何もできなかった（片山指摘 2026-12-19 第5弾・項目3）。
+   整備×0.25（整備40で+10、100で+25）を僚機HPに加える。自機は機体状態の回復で別途効く。 */
+const allyBonus = Math.round(state.stats.mechanic * 0.25);
+const allyHp = Math.round(30 + state.unit.power * 0.45) + allyBonus;
 const allyAtk = Math.round(8 + state.unit.power * 0.18);
 const m = state.monthIdx;
 let enemyHp = Math.round((28 + m * 1.2) * 1.1); /* 敵強度バリアントE6: E4（HP1.1倍・攻撃+1）を土台に、連邦プレイ時の相手だけ月次で増える追加強化 */
@@ -605,7 +720,9 @@ const units = [
 /* 戦場種別は作戦名からの表示分類（ルウム戦役・最終決戦=宇宙、地球降下作戦の余波・オデッサ攻防=地表）。
    盤面の背景表示専用で、戦闘ルールには使わない。 */
 const field = (m === 7 || m === 11)? 'ground': 'space';
-return { w:W, h:H, units, turn:1, selected:'player', finished:false, victory:false, outcome:null, field, rng: state.rng >>> 0, log:['戦術SLG開始。']};
+const battleLog = ['戦術SLG開始。'];
+if (allyBonus > 0) battleLog.push('整備の腕で僚機を仕上げた（僚機HP+' + allyBonus + '）。');
+return { w:W, h:H, units, turn:1, selected:'player', finished:false, victory:false, outcome:null, field, rng: state.rng >>> 0, log: battleLog};
 }
 function dist(a,b){ return Math.abs(a.x-b.x)+Math.abs(a.y-b.y);}
 function cellFree(battle, x, y) {
@@ -957,7 +1074,7 @@ const errors=validateSave(obj);
 if(errors.length) throw new Error('セーブ形式エラー: '+errors.join(', '));
 return obj;
 }
-const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,REAR_DUTIES,CAREER_APTITUDE_LINE,createState,monthLabel,rankName,checkPromotion,paintUnlocked,dailyAction,rearDutyAvailable,rearDuty,warReport,missionBriefing,missionDebrief,combatPower,encounterChoices,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,unitBaseName,normalizeRecords,careerGate,careerInfo,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
+const GameLogic={SAVE_VERSION,MONTHS,FINAL_MONTH,TACTICAL_MONTHS,MAJOR_OPS,RANKS,RANK_MERIT,ORIGINS,MOTIVES,SPECIALTIES,STAT_LABELS,COLORS,DAILY_ACTIONS,REAR_DUTIES,CAREER_APTITUDE_LINE,createState,monthLabel,rankName,checkPromotion,paintUnlocked,tryEstablishLover,loverEventHint,dailyAction,rearDutyAvailable,rearDuty,warReport,missionBriefing,missionDebrief,combatPower,encounterChoices,resolveEncounter,createTactical,tacticalMove,tacticalAttack,tacticalRangeInfo,tacticalAuto,tacticalEndTurn,allAlliesActed,finishTactical,unitFor,unitBaseName,normalizeRecords,careerGate,careerInfo,chooseCareer,determineEnding,makeRecord,advanceMonth,validateSave,serializeState,parseState,saveSlotOccupied,needsSaveConfirm,nextRand};
 if(typeof module!=='undefined'&&module.exports){ module.exports=GameLogic;}
 
 /* ===== ブラウザUI（Nodeでは実行しない） ===== */
@@ -1072,7 +1189,7 @@ if (typeof document !== 'undefined') {
       +'<div>進路適性 特殊:'+state.career.special+' 艦長:'+state.career.captain+' 政治:'+state.career.politician+(state.flags.careerPath?' / 選択済:'+esc(state.assignment):'')+'</div>'
       +'<div class="unit-box" style="border-color:'+esc(state.color)+'">機体カラー：<span class="color-chip" style="background:'+esc(state.color)+'"></span>'+esc(state.colorName)+(state.customPaint?'（専用カラー）':'')+unitArtImg(state.unit, state.customPaint, state.color)+'</div>';
     $('war-report').textContent=warReport(state);
-    $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em>'+(p.likes?' 好み：'+esc(p.likes):'')+'</div></div>').join('');
+    $('people').innerHTML=state.people.map(p=>'<div class="person">'+personAvatar(p)+'<div><strong>'+esc(p.name)+'</strong>（'+esc(p.role)+'）<br>'+esc(p.desc)+'<br>信頼'+p.trust+' 好感'+p.affection+' 競争'+p.rivalry+(state.loverId===p.id?' ♥恋人':'')+'<br><em>'+esc(p.hair)+'</em>'+(p.likes?' 好み：'+esc(p.likes):'')+(state.loverId===p.id? '<br><span class="lover-hint">'+esc(loverEventHint(state, p))+'</span>': '')+'</div></div>').join('');
     /* 話す相手の選択はコンボボックスではなく、ポートレートのカードをタップして選ぶ形にする。
        ポートレートが無い人物は personAvatar のSVGフォールバックがそのままカードに出る。
        選択の保持は「生存している人物」だけを対象にし、戦死者が選ばれたまま日常行動でAPを無駄にしない。 */
