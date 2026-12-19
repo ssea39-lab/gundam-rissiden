@@ -171,9 +171,9 @@ const DAILY_ACTIONS = [
 { id:'romance', name:'恋愛', desc:'相手の好感+4〜8・信頼+2、士気+8（相手を選ぶ）。好感40以上で恋人成立、恋人とは段階イベントが起きる'},
 { id:'maintenance', name:'整備', desc:'機体状態を回復（整備が高いほど大きく回復し、補給でも変動。補給は消費しない）、整備+1〜3'},
 { id:'procure', name:'補給調達', desc:'資金30で補給+12〜18（ジオンは影響力3も必要で+7〜11）'},
-{ id:'faction', name:'派閥工作', desc:'政治+2〜4・好感+2〜5・影響力+1〜4、政治家適性+1（ジオンは補給-2）'},
-{ id:'lobby', name:'働きかけ', desc:'影響力4で物資の優先配分を受ける（補給+9）。影響力は派閥工作・政策補佐・裏工作で増える'},
-{ id:'petition', name:'進言', desc:'影響力6で上層部に進言し、評価を得る（功績+2・好感+3）'},
+{ id:'faction', name:'派閥工作', desc:'政治+2〜4・勢力好感+2〜5・影響力+1〜4、政治家適性+1（ジオンは補給-2）。勢力好感は組織の評価で、進路の通常配属（40以上）と働きかけの配分に効く'},
+{ id:'lobby', name:'働きかけ', desc:'影響力4で物資の優先配分を受ける（補給+9〜13、勢力好感25ごとに+1）。影響力は派閥工作・政策補佐・裏工作で増える'},
+{ id:'petition', name:'進言', desc:'影響力6で上層部に進言し、評価を得る（功績+4・勢力好感+3）'},
 { id:'rest', name:'休暇', desc:'疲労-30・負傷-15・体力+15・士気+6'},
 { id:'career', name:'進路磨き', desc:'選んだ方向の適性+2・関連能力+2。適性は進路の配属区分（通常/見習い）と0083編の具体化に効く'},
 { id:'mock', name:'模擬戦', desc:'ライバルと腕試し（相手を選ぶ）。勝利で功績+2・士気+4、敗北でも操縦+1。競争+4〜6・信頼+1'},
@@ -184,7 +184,7 @@ const DAILY_ACTIONS = [
 { id:'lesson', name:'特別教練', desc:'資金30で私費の教官を雇う。操縦+2・射撃+2'},
 { id:'recon', name:'偵察任務', desc:'特殊部隊専用：功績+2（見習い+1）・知略+1', career:'special'},
 { id:'brief', name:'部下指導', desc:'艦長専用：仲間全員の信頼+3（見習い+1）・指揮+1', career:'captain'},
-{ id:'scheme', name:'裏工作', desc:'政治家専用：影響力+3・好感+2（見習いは影響力+2・好感+1）・政治+1', career:'politician'},
+{ id:'scheme', name:'裏工作', desc:'政治家専用：影響力+3・勢力好感+2（見習いは影響力+2・勢力好感+1）・政治+1', career:'politician'},
 { id:'paint', name:'専用カラー塗装', desc:'パーソナルカラーの機体にする（功績25以上）'}
 ];
 function dailyAction(state, actionId, targetId) {
@@ -329,22 +329,27 @@ case 'lobby': {
 /* 影響力の使い所（連邦にも消費先を作る。片山指摘 2026-12-19 第5弾・項目2）。
    旧仕様では影響力の消費はジオンの補給調達（-3）だけで、連邦では貯まる一方だった。
    人脈で物資の優先配分を受ける。効率は補給調達（資金30→+12〜18）より抑えめにし、
-   影響力を貯める行動（派閥工作など）のAPと合わせて釣り合わせる。 */
+   影響力を貯める行動（派閥工作など）のAPと合わせて釣り合わせる。
+   勢力好感の実利化（第6弾・項目3）: 組織からの評価が高いほど配分が手厚くなる（好感25ごとに+1、最大で+13）。 */
 state.influence = clamp(state.influence - 4, 0, 100);
 const supplyBefore = state.supply;
-state.supply = clamp(state.supply + 9, 0, 100);
+state.supply = clamp(state.supply + 9 + Math.floor(state.favor / 25), 0, 100);
 message = '人脈を使って物資の優先配分を受けた。補給が' + (state.supply - supplyBefore) + '回復した（影響力-4）。';
 break;
 }
 case 'petition': {
-/* 影響力の使い所その2: 上層部への進言で評価（功績）を得る。影響力6→功績+2は、
-   影響力を貯める手間（派閥工作2〜3回分）に見合うよう、専用行動の偵察任務（功績+2/回）より効率を落としている。 */
+/* 影響力の使い所その2: 上層部への進言で評価（功績）を得る。
+   2026-12-19 第6弾で功績+2→+4へ引き上げ（片山「もう少し上げていい。相談して調整して」。
+   仲間AI相談: Codex=案A（+4・コスト据え置き）推奨、Grok=案D（+3・コスト5）推奨、Antigravityはクォータ上限で回答なし）。
+   影響力6の蓄積には派閥工作が平均約2.4回かかり実質コストは約3.4AP相当。+4でも功績/APは約1.18で、
+   進路専用の偵察任務や模擬戦勝利（1APで+2 = 2.0/AP）には届かず、出撃（勝利で8〜12+撃破×3）が
+   功績の本筋である構図も変わらない。勢力好感+3とコスト影響力6は据え置き（変更は功績の1変数だけ）。 */
 state.influence = clamp(state.influence - 6, 0, 100);
-state.merit += 2;
+state.merit += 4;
 const favorBefore = state.favor;
 state.favor = clamp(state.favor + 3, 0, 100);
 checkPromotion(state);
-message = '上層部に進言し、認められた。功績+2・好感+' + (state.favor - favorBefore) + '（影響力-6）。';
+message = '上層部に進言し、認められた。功績+4・勢力好感+' + (state.favor - favorBefore) + '（影響力-6）。';
 break;
 }
 case 'rest': {
@@ -443,7 +448,7 @@ const apprentice = state.flags.careerMode === 'apprentice';
 state.influence = clamp(state.influence + (apprentice? 2: 3), 0, 100);
 state.favor = clamp(state.favor + (apprentice? 1: 2), 0, 100);
 state.stats.politics = clamp(state.stats.politics + 1, 0, 100);
-message = '裏工作で根回しを進めた。影響力+' + (apprentice? 2: 3) + '・好感+' + (apprentice? 1: 2) + '・政治+1。' + (apprentice? '（見習い配属のため効果は小幅）': '');
+message = '裏工作で根回しを進めた。影響力+' + (apprentice? 2: 3) + '・勢力好感+' + (apprentice? 1: 2) + '・政治+1。' + (apprentice? '（見習い配属のため効果は小幅）': '');
 break;
 }
 case 'treat': {
@@ -588,6 +593,10 @@ merit: r.merit || 0,
 moneyGain: typeof r.moneyGain === 'number'? r.moneyGain: (r.merit || 0) * 2,
 damage: r.damage || 0,
 unitDamage: r.unitDamage || 0,
+/* 戦闘後の現在値（表示専用）。損害の増減だけでは「あとどれだけ残っているか」が分からないため、
+   リザルトに残量を併記する（UI改善第6弾・項目2）。 */
+hp: state.hp,
+unitCondition: state.unit.condition,
 historyGain: r.historyGain || 0,
 history: state.history,
 promoted: !!r.promoted,
@@ -877,13 +886,17 @@ const aptitude = state.career[pathId] || 0;
 const recommender = state.people.find(p => p.alive && p.trust >= 50) || null;
 if (aptitude >= CAREER_APTITUDE_LINE) return { mode:'full', via:'aptitude', recommender: recommender? recommender.name: null };
 if (recommender) return { mode:'full', via:'recommendation', recommender: recommender.name };
+/* 勢力好感（組織からの評価）の実利化（片山指摘 2026-12-19 第6弾・項目3）: 旧仕様では state.favor は
+   増えるだけで、どの判定にも読まれていなかった。好感40以上なら「組織に評価されている」として
+   通常配属の条件を満たす（適性・推薦に次ぐ第3のルート）。 */
+if (state.favor >= 40) return { mode:'full', via:'favor', recommender: null };
 return { mode:'apprentice', via:'none', recommender: null };
 }
 function careerInfo(state) {
 /* 進路選択の表示情報（表示専用・純粋関数）。内容は chooseCareer / careerGate / determineEnding / 日常行動の実装に基づく。
    仕様（決定1-A）:
    - 進路は monthIdx>=10（終盤）から一度だけ選べる。適性の目安ラインは CAREER_APTITUDE_LINE。
-   - ライン到達か、信頼50以上の仲間の推薦があれば通常配属。どちらも無ければ見習い配属（専用行動の効果が弱まる）。
+   - ライン到達か、信頼50以上の仲間の推薦、または組織の好感（勢力好感）40以上があれば通常配属。どれも無ければ見習い配属（専用行動の効果が弱まる）。
      進路磨きは必須ではない（polishNeeded は全進路 false）が、通常配属と0083編での具体化に効く。
    - 選ぶと進路専用の日常行動（固有解放）が使えるようになり、エンディングの基礎名がその進路で確定する。
    - 選ばずに終戦すると、最も高い適性の進路がエンディングに反映される（determineEnding のフォールバック）。 */
@@ -895,7 +908,7 @@ const defs = [
   unlock:'専用行動「部下指導」（仲間全員の信頼+3・指揮+1。見習いは信頼+1）',
   polish:'進路磨き（艦長）1回で適性+2・指揮+2。「勉強」でも艦長適性+1。後方勤務「艦務勤務」でも+1'},
 { id:'politician', name:'政治家', assignment:'政治工作班', ending:'政界への一歩', statKey:'politics',
-  unlock:'専用行動「裏工作」（影響力+3・好感+2・政治+1。見習いは小幅）',
+  unlock:'専用行動「裏工作」（影響力+3・勢力好感+2・政治+1。見習いは小幅）',
   polish:'進路磨き（政治家）1回で適性+2・政治+2。「派閥工作」でも政治家適性+1（ジオンは補給-2）。後方勤務「政策補佐」でも+1'}
 ];
 return {
@@ -903,7 +916,7 @@ available: state.monthIdx >= 10,
 chosen: state.flags.careerPath || null,
 chosenMode: state.flags.careerMode || null,
 line: CAREER_APTITUDE_LINE,
-note:'進路は終盤（'+monthLabel(10)+'以降）に一度だけ選べる。適性の目安ラインは'+CAREER_APTITUDE_LINE+'。ライン到達か、信頼50以上の仲間の推薦があれば通常配属、どちらも無ければ見習い配属（専用行動の効果が弱まる）で進める。進路磨きは必須ではないが、通常配属と0083編での進路の具体化に効く。選ばずに終戦すると、最も高い適性の進路がエンディングに反映される。',
+note:'進路は終盤（'+monthLabel(10)+'以降）に一度だけ選べる。適性の目安ラインは'+CAREER_APTITUDE_LINE+'。ライン到達か、信頼50以上の仲間の推薦、または組織の好感（勢力好感）40以上があれば通常配属、どれも無ければ見習い配属（専用行動の効果が弱まる）で進める。進路磨きは必須ではないが、通常配属と0083編での進路の具体化に効く。選ばずに終戦すると、最も高い適性の進路がエンディングに反映される。',
 paths: defs.map(d => {
 const gate = careerGate(state, d.id);
 return {
@@ -913,8 +926,8 @@ statLabel: STAT_LABELS[d.statKey], statValue: state.stats[d.statKey],
 line: CAREER_APTITUDE_LINE,
 meetsLine: (state.career[d.id] || 0) >= CAREER_APTITUDE_LINE,
 gateMode: gate.mode, gateVia: gate.via, recommender: gate.recommender,
-assignmentModeLabel: gate.mode === 'full'? (gate.via === 'recommendation'? '通常配属（'+gate.recommender+'の推薦）': '通常配属'): '見習い配属（専用行動の効果が弱まる）',
-requirement: '終盤（'+monthLabel(10)+'以降）に選択可能。適性の目安ラインは'+CAREER_APTITUDE_LINE+'（未達でも推薦か見習い配属で選べる）',
+assignmentModeLabel: gate.mode === 'full'? (gate.via === 'recommendation'? '通常配属（'+gate.recommender+'の推薦）': (gate.via === 'favor'? '通常配属（組織からの評価）': '通常配属')): '見習い配属（専用行動の効果が弱まる）',
+requirement: '終盤（'+monthLabel(10)+'以降）に選択可能。適性の目安ラインは'+CAREER_APTITUDE_LINE+'（未達でも推薦・組織の好感40以上か、見習い配属で選べる）',
 merit: '配属が「' + d.assignment + '」になり、' + d.unlock + 'が解放される。エンディングが「' + d.ending + '」方向で確定する',
 demerit: '一度選ぶと他の進路へは変更できない',
 polish: d.polish + '。磨きは必須ではない',
@@ -932,8 +945,9 @@ state.flags.careerPath = path;
 state.flags.careerMode = gate.mode;
 const baseAssignment = ({special:'特殊部隊',captain:'艦長候補',politician:'政治工作班'})[path];
 state.assignment = gate.mode === 'apprentice'? baseAssignment + '（見習い）': baseAssignment;
-const modeNote = gate.mode === 'apprentice'? '見習い配属（適性がライン未達で推薦もないため、専用行動の効果は弱まる）'
-: gate.via === 'recommendation'? '通常配属（' + gate.recommender + 'の推薦）': '通常配属';
+const modeNote = gate.mode === 'apprentice'? '見習い配属（適性がライン未達で、推薦も組織の評価も足りないため、専用行動の効果は弱まる）'
+: gate.via === 'recommendation'? '通常配属（' + gate.recommender + 'の推薦）'
+: gate.via === 'favor'? '通常配属（組織からの評価）': '通常配属';
 addLog(state, '進路を「'+state.assignment+'」に定めた（'+modeNote+'）。', 'life');
 return {ok:true, mode: gate.mode, message: state.assignment + 'への道を選んだ（' + modeNote + '）。'};
 }
@@ -1113,7 +1127,7 @@ if (typeof document !== 'undefined') {
     for(const k of Object.keys(state.stats)) num(STAT_LABELS[k]||k, before.stats[k]||0, state.stats[k]);
     num('体力', before.hp, state.hp); num('負傷', before.injury, state.injury); num('疲労', before.fatigue, state.fatigue);
     num('士気', before.morale, state.morale); num('補給', before.supply, state.supply); num('機体状態', before.condition, state.unit.condition);
-    num('資金', before.money, state.money); num('影響力', before.influence, state.influence); num('好感', before.favor, state.favor);
+    num('資金', before.money, state.money); num('影響力', before.influence, state.influence); num('勢力好感', before.favor, state.favor);
     num('功績', before.merit, state.merit);
     if(state.rankIdx !== before.rankIdx) out.push('階級：'+rankName(state)+'に昇進');
     const careerLabels={ special:'特殊部隊適性', captain:'艦長適性', politician:'政治家適性' };
@@ -1176,7 +1190,7 @@ if (typeof document !== 'undefined') {
       +'<div class="grid2"><span>'+monthLabel(state.monthIdx)+'</span><span>陣営：'+(state.faction==='zeon'?'ジオン':'連邦')+'</span>'
       +'<span>配属：'+esc(state.assignment)+'</span><span>行動残り：'+state.ap+(state.missionDone||(battle&&!battle.finished)?'（出撃済み）':'')+'</span>'
       +'<span>資金：'+state.money+' 功績：'+state.merit+' 撃破：'+state.kills+' 出撃：'+state.sorties+'</span><span>歴史改変度：'+state.history+' 戦況：'+state.warScore+'</span>'
-      +'<span>機体：'+esc(state.unit.name)+'</span><span>好感：'+state.favor+' 影響力：'+state.influence+'</span></div>'
+      +'<span>機体：'+esc(state.unit.name)+'</span><span>勢力好感：'+state.favor+' 影響力：'+state.influence+'</span></div>'
       +'<div class="meters">'
       + meterHtml('体力', state.hp, false)
       + meterHtml('負傷', state.injury, true)
@@ -1242,18 +1256,32 @@ if (typeof document !== 'undefined') {
        内容は missionDebrief（lastResult と現在の state からのみ生成）に委ね、ここでは表示だけを行う。
        結果だけを唐突に出さず、人生記録など下の要素へ視線が流れないよう、このパネルが結果表示の中心になる。 */
     const db = state.missionDone? missionDebrief(state): null;
-    const debriefHtml = db? '<div class="debrief" id="debrief"><h4>'+esc(db.title)+'（'+esc(db.dateLabel)+'）</h4>'
+    /* リザルト（デブリーフィング）の表示は「結果バナー→戦果/損害の数値セル→特記事項（昇進・勲章）→次の導線」
+       の順に整理する（UI改善第6弾・項目2）。数値は missionDebrief の事実そのままで、見せ方だけを変える。
+       増減は色分けし（増=緑・減=赤）、損害には戦闘後の残量（体力・機体状態）も併記する。 */
+    const dbCell = (label, value, cls, sub) => '<div class="db-cell"><span class="db-label">'+label+'</span><span class="db-value'+(cls? ' '+cls: '')+'">'+value+'</span>'+(sub? '<span class="db-sub">'+sub+'</span>': '')+'</div>';
+    const debriefHtml = db? '<div class="debrief '+db.outcome+'" id="debrief"><h4>'+esc(db.title)+'（'+esc(db.dateLabel)+'）</h4>'
       +'<p class="debrief-outcome '+db.outcome+'">'+esc(db.outcomeLabel)+'</p>'
-      +'<p>'+esc(db.summary)+'</p>'
-      +'<ul class="debrief-list">'
-      +(db.rear? '<li>後方勤務：'+esc(db.dutyName||'')+'（功績・撃破・戦況の変化なし）</li>'+(db.moneyGain? '<li>資金 +'+db.moneyGain+'</li>': '')
-        : '<li>戦果：撃破'+db.kills+'／功績+'+db.merit+'／資金+'+db.moneyGain+'</li>'
-        +'<li>損害：体力-'+db.damage+'／機体状態-'+db.unitDamage+'</li>')
-      +(db.historyGain? '<li>歴史改変度 +'+db.historyGain+'（現在'+db.history+'）</li>': '')
-      +(db.promoted? '<li>昇進：'+esc(db.rank)+'に昇進した</li>': '')
-      + db.newMedals.map(m=>'<li>勲章「'+esc(m)+'」を授与された</li>').join('')
-      +'</ul>'
-      +(db.dead? '<p class="debrief-dead">戦死した。この人生は下の「人生記録」に残る。</p>': '')
+      +'<p class="debrief-summary">'+esc(db.summary)+'</p>'
+      +(db.rear? '<div class="debrief-grid">'
+        + dbCell('勤務', esc(db.dutyName || ''), '')
+        + (db.moneyGain? dbCell('資金', '+'+db.moneyGain, 'gain'): '')
+        +'</div><p class="debrief-note">後方勤務では功績・撃破・戦況は変化しない。</p>'
+        : '<div class="debrief-sec">戦果</div><div class="debrief-grid">'
+        + dbCell('撃破', db.kills+'機', '')
+        + dbCell('功績', '+'+db.merit, 'gain')
+        + dbCell('資金', '+'+db.moneyGain, 'gain')
+        + (db.historyGain? dbCell('歴史改変度', '+'+db.historyGain, 'gain', '現在 '+db.history): '')
+        +'</div><div class="debrief-sec">損害</div><div class="debrief-grid">'
+        + dbCell('体力', db.damage? '-'+db.damage: '0', db.damage? 'loss': '', '残り '+db.hp)
+        + dbCell('機体状態', db.unitDamage? '-'+db.unitDamage: '0', db.unitDamage? 'loss': '', '残り '+db.unitCondition)
+        +'</div>')
+      +((db.promoted || db.newMedals.length)? '<div class="debrief-highlight">'
+        +(db.promoted? '<p>昇進：'+esc(db.rank)+'に昇進した</p>': '')
+        + db.newMedals.map(m=>'<p>勲章「'+esc(m)+'」を授与された</p>').join('')
+        +'</div>': '')
+      +(db.dead? '<p class="debrief-dead">戦死した。この人生は下の「人生記録」に残る。</p>'
+        : '<p class="debrief-next">結果を確認したら、下のボタンで'+(db.finalMonth? '終戦': '翌月')+'へ進もう。</p>')
       +'</div>': '';
     $('mission').innerHTML= state.phase==='dead' ? (debriefHtml || '<p>戦死した。人生記録を確認しよう。</p>')
       : state.phase==='ended' ? '<p>終戦。エピローグ：'+esc(state.endingTitle||'')+'</p>'

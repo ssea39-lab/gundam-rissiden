@@ -1056,7 +1056,7 @@ test('影響力の使い所: 働きかけと進言（連邦でも消費できる
   const r2 = G.dailyAction(s, 'petition');
   assert.equal(r2.ok, true);
   assert.equal(s.influence, 0, '影響力-6');
-  assert.equal(s.merit, 2, '功績+2');
+  assert.equal(s.merit, 4, '功績+4（第6弾で引き上げ）');
   assert.equal(s.favor, 13, '好感+3');
   // 影響力不足では失敗し、APも影響力も消費しない
   const poor = G.createState({ faction: 'fed', seed: 108 });
@@ -1159,7 +1159,7 @@ test('UI改善第5弾の配線がある（片山テストプレイ指摘 2026-12
   const tuning = G.DAILY_ACTIONS.find(a => a.id === 'tuning');
   assert.ok(tuning.desc.includes('資金40') && tuning.desc.includes('+40'));
   const petition = G.DAILY_ACTIONS.find(a => a.id === 'petition');
-  assert.ok(petition.desc.includes('影響力6') && petition.desc.includes('功績+2'));
+  assert.ok(petition.desc.includes('影響力6') && petition.desc.includes('功績+4'));
   const treat = G.DAILY_ACTIONS.find(a => a.id === 'treat');
   assert.ok(treat.desc.includes('資金20') && treat.desc.includes('信頼+3'));
   const lesson = G.DAILY_ACTIONS.find(a => a.id === 'lesson');
@@ -1191,7 +1191,7 @@ test('第5弾の境界: 奢りでは成立せず、終盤の成立は約束へ�
   G.dailyAction(s2, 'gift', b.id);
   assert.equal(s2.loverId, a.id, '恋人は変わらない');
   assert.equal(s2.flags.loverSince, since, '成立月も変わらない');
-  // 進言の功績+2で昇進することがある
+  // 進言の功績+4で昇進することがある
   const s3 = G.createState({ seed: 124 });
   s3.merit = 9; s3.influence = 6; // 次の階級まで功績10
   const r3 = G.dailyAction(s3, 'petition');
@@ -1201,6 +1201,84 @@ test('第5弾の境界: 奢りでは成立せず、終盤の成立は約束へ�
   const s4 = G.createState({ faction: 'zeon', seed: 1 }); s4.stats.mechanic = 100;
   const r4 = G.resolveEncounter(s4, 'retreat');
   assert.equal(r4.result.unitDamage, 0, '軽減後も機体被害は0未満にならない');
+});
+
+test('進言の効果は功績+4（引き上げ後も専用行動の効率は上回らない）（第6弾・項目1）', () => {
+  // 片山「進言の効果はもう少し上げていい。相談して調整して」を受け、仲間AI相談のうえ功績+2→+4へ。
+  // 影響力6の蓄積（派閥工作 平均約2.4回）＋進言1回 = 実質約3.4APで+4（約1.18/AP）となり、
+  // 進路専用の偵察任務・模擬戦勝利（1APで+2 = 2.0/AP）の効率は依然として上回らないことを固定する。
+  const s = G.createState({ faction: 'zeon', seed: 130 });
+  s.influence = 6;
+  const r = G.dailyAction(s, 'petition');
+  assert.equal(r.ok, true);
+  assert.equal(s.merit, 4, '功績+4');
+  assert.equal(s.influence, 0, '影響力-6（コストは据え置き）');
+  assert.ok(r.message.includes('功績+4'), 'メッセージも新しい数値と一致する');
+  const petition = G.DAILY_ACTIONS.find(a => a.id === 'petition');
+  assert.ok(petition.desc.includes('功績+4・勢力好感+3'), '説明文も実装値と一致する');
+});
+
+test('デブリーフィングに戦闘後の現在値（体力・機体状態）が載る（第6弾・項目2）', () => {
+  const s = G.createState({ faction: 'fed', seed: 131 });
+  G.resolveEncounter(s, 'front');
+  const db = G.missionDebrief(s);
+  assert.equal(db.hp, s.hp, '体力の現在値（残量表示用）');
+  assert.equal(db.unitCondition, s.unit.condition, '機体状態の現在値（残量表示用）');
+  // 後方勤務のデブリーフィングでも現在値が取れる
+  const s2 = G.createState({ faction: 'fed', seed: 132 });
+  G.rearDuty(s2, 'fleet');
+  const db2 = G.missionDebrief(s2);
+  assert.equal(db2.hp, s2.hp);
+  assert.equal(db2.unitCondition, s2.unit.condition);
+});
+
+test('勢力好感に実利がある: 進路の通常配属と働きかけの配分に効く（第6弾・項目3）', () => {
+  // 旧仕様では state.favor（勢力好感）は増えるだけで、どの判定にも読まれていなかった。
+  // 進路ゲート: 適性ライン未達・推薦なしでも、勢力好感40以上なら組織の評価で通常配属になる
+  const s = G.createState({ seed: 140 });
+  s.favor = 39;
+  assert.equal(G.careerGate(s, 'special').mode, 'apprentice', '好感39では見習い');
+  s.favor = 40;
+  const gate = G.careerGate(s, 'special');
+  assert.equal(gate.mode, 'full', '好感40で通常配属');
+  assert.equal(gate.via, 'favor', '組織の評価ルート');
+  s.monthIdx = 10;
+  const chosen = G.chooseCareer(s, 'special');
+  assert.equal(chosen.ok, true);
+  assert.ok(chosen.message.includes('組織からの評価'), '選択時の表示にも出る: ' + chosen.message);
+  const info = G.careerInfo(G.createState({ seed: 140 }));
+  assert.ok(info.note.includes('勢力好感'), '進路画面の説明に好感ルートが出る');
+  const s40 = G.createState({ seed: 140 }); s40.favor = 40;
+  assert.ok(G.careerInfo(s40).paths[0].assignmentModeLabel.includes('組織からの評価'), '配属区分の表示に出る');
+  // 働きかけ: 配分は勢力好感25ごとに+1（好感0→+9、50→+11、100→+13）
+  const cases = [[0, 9], [24, 9], [25, 10], [50, 11], [100, 13]];
+  for (const [favor, gain] of cases) {
+    const t = G.createState({ faction: 'fed', seed: 141 });
+    t.influence = 10; t.supply = 50; t.favor = favor;
+    const r = G.dailyAction(t, 'lobby');
+    assert.equal(r.ok, true);
+    assert.equal(t.supply, 50 + gain, '好感' + favor + ' で補給+' + gain);
+  }
+  // 表示名は人物の好感（affection）と混同しないよう「勢力好感」に統一する
+  const lobby = G.DAILY_ACTIONS.find(a => a.id === 'lobby');
+  assert.ok(lobby.desc.includes('補給+9〜13') && lobby.desc.includes('勢力好感'), '働きかけの説明に好感の効き先が出る');
+  const faction = G.DAILY_ACTIONS.find(a => a.id === 'faction');
+  assert.ok(faction.desc.includes('勢力好感') && faction.desc.includes('進路の通常配属'), '派閥工作の説明に好感の効き先が出る');
+});
+
+test('UI改善第6弾の配線がある（リザルト表示の整理）（片山テストプレイ指摘 2026-12-19 第6弾）', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  // 戦果/損害を数値セルでグループ表示し、増減を色分けする
+  assert.ok(src.includes('debrief-grid'), 'リザルトの数値グリッドがある');
+  assert.ok(src.includes('db-cell'), 'リザルトの数値セルがある');
+  assert.ok(src.includes("dbCell('撃破'") && src.includes("dbCell('体力'"), '撃破と体力のセルを表示する');
+  assert.ok(src.includes('debrief-highlight'), '昇進・勲章の特記枠がある');
+  assert.ok(src.includes('debrief-next'), '翌月への導線の案内がある');
+  for (const cls of ['.debrief-grid{', '.db-cell{', '.db-value.gain{', '.db-value.loss{', '.debrief-highlight{', '.debrief.victory{', '.debrief.defeat,']) {
+    assert.ok(css.includes(cls), cls + ' のスタイルがある');
+  }
 });
 
 console.log('All', passed, 'tests passed');
