@@ -294,9 +294,13 @@ case 'maintenance': {
 state.stats.mechanic = clamp(state.stats.mechanic + randInt(state, 1, 3), 0, 100);
 /* 整備は人手の仕事なので補給を消費しない。旧仕様は補給-3で、「整備するほど補給が減り、
    補給が減るほど回復量も減る」悪循環があり、整備士プレイが詰んだ（片山指摘 2026-12-19 第5弾・項目3）。
-   回復量は整備の腕と補給の両方で決まる: 10 + 整備×0.25 + 補給×0.12。
-   腕のある整備士は補給が細っても立て直せ、整備の能力値が初めて回復量に効くようになった。 */
-const recovery = Math.round(10 + state.stats.mechanic * 0.25 + state.supply * 0.12);
+   回復量は整備の腕と補給の両方で決まる: 4 + 整備×0.10 + 補給×0.03。
+   腕のある整備士は補給が細っても立て直せ、整備の能力値が初めて回復量に効くようになった。
+   2026-12-19 戦死率調整（片山承認「推奨で進めて」、目標レンジ=ジオン適応型の戦死率3〜10%）:
+   要因分解で寄与順位トップだった本式を1レバーとして弱めた（旧: 10 + 整備×0.25 + 補給×0.12）。
+   係数だけの弱体化では戦死率は動かず（整備係数0でも0%）、式の水準ごと下げて較正した。
+   較正・再計測の記録は Issue #6 と hidden_files/death-rate-adjust-20261219/ を参照。 */
+const recovery = Math.round(4 + state.stats.mechanic * 0.10 + state.supply * 0.03);
 const conditionBefore = state.unit.condition;
 state.unit.condition = clamp(state.unit.condition + recovery, 0, 100);
 /* メッセージの数値は上限クランプ後の実回復量にする（フィードバックの変化チップと食い違わないため） */

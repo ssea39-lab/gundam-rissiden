@@ -1121,10 +1121,12 @@ test('整備は補給を消費せず、回復量は整備の腕で変わり、�
   G.dailyAction(high, 'maintenance');
   assert.ok(high.unit.condition > low.unit.condition, '整備が高いほど回復量が大きい: ' + low.unit.condition + ' -> ' + high.unit.condition);
   // 補給0でも、腕があれば回復する（詰まない）
+  // 2026-12-19 戦死率調整で回復式は 4 + 整備×0.10 + 補給×0.03 に弱体化（旧: 10 + 整備×0.25 + 補給×0.12）。
+  // 整備90・補給0では 4+9=13 回復する。「補給0でも腕で回復する」性質自体は維持する。
   const dry = G.createState({ faction: 'zeon', seed: 110 });
   dry.unit.condition = 0; dry.supply = 0; dry.stats.mechanic = 90;
   G.dailyAction(dry, 'maintenance');
-  assert.ok(dry.unit.condition >= 30, '補給0でも整備の腕で回復する: ' + dry.unit.condition);
+  assert.equal(dry.unit.condition, 13, '補給0・整備90の回復量は新式で13: ' + dry.unit.condition);
 });
 
 test('整備の腕が仲間と機体被害に効く（第5弾・項目3）', () => {
