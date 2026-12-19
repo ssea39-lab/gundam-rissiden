@@ -734,11 +734,6 @@ let enemyHp = Math.round((28 + m * 1.2) * 1.1); /* 敵強度バリアントE6: E
 let enemyAtk = Math.round(8 + m * 0.5) + 1;
 /* E6追加分: 連邦の相手は後半ほど強い精鋭という想定で、HP倍率は月次比例（m3:×1.06→m15:×1.30）、攻撃は月7で+1・月11以降+2 */
 if (state.faction === 'fed') { enemyHp = Math.round(enemyHp * (1 + 0.02 * m)); enemyAtk += (m >= 11 ? 2 : (m >= 7 ? 1 : 0)); }
-/* バランス調整（2026-12-19 片山決定）: ジオン側の相手にも、連邦側より弱い追加強化を付ける。
-   整備の実効化（PR #18）でジオン適応型の戦死が0%になった偏りを、整備士の改善を巻き戻さず
-   敵側で釣り合わせる（候補Cと同じ発想）。HP倍率は連邦側の半分（×(1+0.01m)、月15で×1.15）、
-   攻撃は月11以降+1のみ（連邦側は月7で+1・月11以降+2）。 */
-else if (state.faction === 'zeon') { enemyHp = Math.round(enemyHp * (1 + 0.01 * m)); if (m >= 11) enemyAtk += 1; }
 const units = [
 { id:'player', side:'ally', x:1, y:3, hp:playerHp, maxHp:playerHp, atk:playerAtk, move:playerMove, range:2, name:state.name, moved:false, acted:false},
 { id:'ally1', side:'ally', x:0, y:2, hp:allyHp, maxHp:allyHp, atk:allyAtk, move:2, range:2, name:'僚機', moved:false, acted:false},
