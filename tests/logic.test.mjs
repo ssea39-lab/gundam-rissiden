@@ -1316,4 +1316,98 @@ test('UI改善第6弾の配線がある（リザルト表示の整理）（片�
   }
 });
 
+test('勲章ケース: 定義・授与条件・所持判定が昇進連動の実装と一致する（UI改善案 項目5）', () => {
+  const s = G.createState({ faction:'zeon', seed:11 });
+  const before = G.medalCase(s);
+  assert.equal(before.length, 2);
+  assert.deepEqual(before.map(m=>m.name), ['功績章','殊勲章']);
+  assert.ok(before.every(m=>!m.owned), '初期状態では未授与');
+  assert.equal(before[0].condition, '伍長への昇進時に授与');
+  assert.equal(before[1].condition, '少尉への昇進時に授与');
+  // 実際に昇進させると、定義どおりの階級で授与され、ケースにも反映される
+  s.merit = 30; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 2);
+  const mid = G.medalCase(s);
+  assert.equal(mid[0].owned, true, '伍長昇進で功績章');
+  assert.equal(mid[1].owned, false);
+  s.merit = 75; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 4);
+  assert.ok(G.medalCase(s).every(m=>m.owned), '少尉昇進で殊勲章も授与');
+  // 連邦でも階級名は同じ表で引ける
+  const f = G.createState({ faction:'fed', seed:11 });
+  assert.equal(G.medalCase(f)[0].condition, '伍長への昇進時に授与');
+});
+
+test('昇進通知: 旧階級→新階級・経過階級・新規勲章・次の階級までの残りが実データと一致する（UI改善案 項目4）', () => {
+  const s = G.createState({ faction:'fed', seed:5 });
+  // 変化が無ければ通知なし
+  assert.equal(G.promotionNotice(s, s.rankIdx, s.medals.length), null);
+  // 1回の判定で複数階級上がるケース（功績30: 二等兵→伍長、功績章つき）
+  const beforeRank = s.rankIdx, beforeMedals = s.medals.length;
+  s.merit = 30; G.checkPromotion(s);
+  const n = G.promotionNotice(s, beforeRank, beforeMedals);
+  assert.ok(n, '昇進したら通知データが返る');
+  assert.equal(n.fromRank, '二等兵'); assert.equal(n.toRank, '伍長');
+  assert.equal(n.stepCount, 2); assert.deepEqual(n.steps, ['一等兵','伍長']);
+  assert.deepEqual(n.newMedals, ['功績章']);
+  assert.equal(n.nextRank, '軍曹'); assert.equal(n.meritToNext, 45 - 30);
+  // 最高階級では次の階級が無い
+  const t = G.createState({ faction:'zeon', seed:5 });
+  const br = t.rankIdx, bm = t.medals.length;
+  t.merit = 500; G.checkPromotion(t);
+  const top = G.promotionNotice(t, br, bm);
+  assert.equal(top.toRank, '少佐'); assert.equal(top.nextRank, null); assert.equal(top.meritToNext, null);
+  assert.deepEqual(top.newMedals, ['功績章','殊勲章']);
+});
+
+test('新型機受領は advanceMonth の戻り値に性能差つきで載り、受領しない月には載らない（UI改善案 項目4）', () => {
+  // ジオン: monthIdx 5→6 で量産型（火力55）→改良型（火力68）へ更新される境界
+  const s = G.createState({ faction:'zeon', seed:9 });
+  s.monthIdx = 5; s.missionDone = true;
+  const oldPower = s.unit.power;
+  const r = G.advanceMonth(s);
+  assert.equal(r.ok, true);
+  assert.ok(r.unitReceived, '受領月は unitReceived が返る');
+  assert.equal(r.unitReceived.name, s.unit.name);
+  assert.equal(r.unitReceived.oldName, '量産型モビルスーツ');
+  assert.equal(r.unitReceived.powerDiff, s.unit.power - oldPower);
+  assert.ok(r.unitReceived.powerDiff > 0 && r.unitReceived.armorDiff > 0 && r.unitReceived.speedDiff > 0);
+  assert.equal(r.unitReceived.painted, false);
+  // 専用カラー塗装済みなら継承フラグが立ち、機体名にも引き継がれる
+  const p = G.createState({ faction:'zeon', seed:9 });
+  p.customPaint = true; p.unit.name += '（' + p.colorName + 'の専用機）';
+  p.monthIdx = 5; p.missionDone = true;
+  const rp = G.advanceMonth(p);
+  assert.equal(rp.unitReceived.painted, true);
+  assert.ok(rp.unitReceived.name.includes('の専用機'), '専用カラーが新機体へ引き継がれる');
+  // 受領しない月（連邦 monthIdx 0→1 は戦車のまま）では載らない
+  const f = G.createState({ faction:'fed', seed:9 });
+  f.missionDone = true;
+  const rf = G.advanceMonth(f);
+  assert.equal(rf.ok, true); assert.equal(rf.unitReceived, null);
+});
+
+test('UI改善第7弾の配線がある（通知帯・勲章ケース）（UI改善案 項目4・5）', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const html = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  // 通知帯の置き場所（結果メッセージの上）と描画
+  assert.ok(html.includes('id="notice"'), '通知帯の置き場所がある');
+  assert.ok(src.includes('noticeHtml()') && src.includes('notice-band'), '通知帯を描画する');
+  assert.ok(src.includes('人事発令') && src.includes('新型機を受領'), '昇進と新型機の通知文がある');
+  // 通知の発生源: 日常行動・出撃・後方勤務・戦術SLG決着・月進行
+  assert.ok(src.includes('applyPromotionNotice(before)'), '日常行動・出撃・後方勤務で昇進通知を判定する');
+  assert.ok(src.includes('applyPromotionNotice(beforeFinish)'), '戦術SLG決着で昇進通知を判定する');
+  assert.ok(src.includes('r.unitReceived'), '月進行で新型機受領通知を受け取る');
+  assert.ok(src.includes("const r=chooseCareer(state,b.dataset.career); if(r.ok) applyPromotionNotice(before);"), '進路選択でも通知帯を更新する（昇進通知が残存しない）');
+  assert.ok(src.includes('unit-received'), '受領直後の機体カードを強調する');
+  // 勲章ケース: ステータスへの常時表示と人生記録での表示
+  assert.ok(src.includes('medalCaseHtml()') && src.includes('medal-case'), '勲章ケースを表示する');
+  assert.ok(src.includes('medal owned'), '人生記録にも勲章アイコン列を出す');
+  for (const cls of ['.notice-band{', '.medal-case{', '.medal.owned.gold', '.medal.owned.silver', '.medal.empty{', '.unit-box.unit-received{']) {
+    assert.ok(css.includes(cls), cls + ' のスタイルがある');
+  }
+});
+
 console.log('All', passed, 'tests passed');
