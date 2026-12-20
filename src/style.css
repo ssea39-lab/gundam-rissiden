@@ -74,3 +74,28 @@ details.fold>summary{cursor:pointer;font-size:1.17em;font-weight:700;padding:6px
 .debrief-highlight{background:#3a3416;border:1px solid #d69e2e;border-radius:8px;padding:8px 12px;margin:8px 0;font-weight:700;color:#ffe9b0}
 .debrief-highlight p{margin:2px 0}
 .debrief-note,.debrief-next{font-size:.9rem;opacity:.9;margin:6px 0 0}
+
+/* 通知帯（UI改善案 項目4）: 昇進・勲章・新型機受領を、次の行動を取るまで残る帯で知らせる。
+   人事発令・作戦通信らしい金枠で、通常メッセージより強く、戦死・終戦の専用表示よりは弱く。 */
+.notice-band{border:2px solid #d69e2e;background:#2e2a14;color:#ffe9b0;border-radius:10px;padding:10px 14px;margin:10px 0}
+.notice-band p{margin:3px 0}
+.notice-band .notice-title{font-size:1.15rem;font-weight:800;margin:0 0 4px}
+.notice-band.unit{border-color:#7fb3d5;background:#16283a;color:#d6eaf8}
+/* 勲章ケース（UI改善案 項目5）: ステータス欄の下に常時表示。公式意匠は使わず幾何学形状で描く */
+.medal-case{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;background:#0d1420;border:1px solid #2b3a52;border-radius:8px}
+.medal-case-title{font-weight:700;font-size:.85rem;opacity:.9}
+.medal{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:999px;font-size:.85rem}
+.medal small{font-size:.72rem;opacity:.75}
+.medal-disc{display:inline-block;width:16px;height:16px;border-radius:50%;flex:0 0 16px;position:relative}
+.medal-disc::before{content:"";position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:6px;height:6px;background:#8a2f2b;border-radius:1px}
+.medal.owned{border:1px solid #8a6d1f;background:#241f0d;color:#ffe9b0;font-weight:700}
+.medal.owned.gold .medal-disc{background:radial-gradient(circle at 35% 35%,#ffe98a,#d4af37 60%,#8a6d1f)}
+.medal.owned.silver .medal-disc{background:radial-gradient(circle at 35% 35%,#ffffff,#c0c0c0 60%,#7d7d7d)}
+.medal.empty{border:1px dashed #44546a;color:#9fb0c3}
+.medal.empty .medal-disc{background:transparent;border:2px solid #44546a}
+.medal.empty .medal-disc::before{background:#44546a}
+.medal.new{outline:3px solid #ffd166;animation:medal-flash 1.2s ease-in-out 2}
+.medal.mini{padding:1px 6px;font-size:.78rem}
+@keyframes medal-flash{0%,100%{box-shadow:0 0 0 0 rgba(255,209,102,0)}50%{box-shadow:0 0 12px 3px rgba(255,209,102,.8)}}
+/* 新型機受領直後の機体カード強調（項目4） */
+.unit-box.unit-received{box-shadow:0 0 0 2px #7fb3d5,0 0 14px rgba(127,179,213,.55)}
