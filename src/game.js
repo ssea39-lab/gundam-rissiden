@@ -1398,7 +1398,7 @@ if (typeof document !== 'undefined') {
        適性が条件ではないこと（磨きは必須ではない）もここで明示する（片山指摘 2026-12-19 第3弾・項目4/5）。 */
     const ci=careerInfo(state);
     $('career-box').innerHTML= ci.available && !ci.chosen && state.phase!=='dead' && state.phase!=='ended' ? '<h3>進路分岐</h3><p class="career-note">'+esc(ci.note)+'</p>'+ci.paths.map(p=>'<div class="career-card"><button data-career="'+p.id+'">'+esc(p.name)+'に進む</button><p>条件：'+esc(p.requirement)+'</p><p>現在の適性：'+p.aptitude+'（関連能力 '+esc(p.statLabel)+'：'+p.statValue+'）</p><p>配属区分：'+esc(p.assignmentModeLabel)+'</p><p>メリット：'+esc(p.merit)+'</p><p>デメリット：'+esc(p.demerit)+'</p><p>磨き：'+esc(p.polish)+'</p></div>').join('') : '';
-    $('career-box').querySelectorAll('[data-career]').forEach(b=>b.onclick=()=>{ const r=chooseCareer(state,b.dataset.career); $('message').textContent=r.message; autosave(); renderAll(); });
+    $('career-box').querySelectorAll('[data-career]').forEach(b=>b.onclick=()=>{ const before=actionSnapshot(); const r=chooseCareer(state,b.dataset.career); if(r.ok) applyPromotionNotice(before); $('message').textContent=r.message; autosave(); renderAll(); });
     $('log').innerHTML=state.log.slice(-40).reverse().map(l=>'<div>['+esc(l.date)+'] '+esc(l.text)+'</div>').join('');
     /* 人生記録は普段は折りたたんでおく（出撃直後に不用意に目に入らないようにするため）。
        戦死・終戦のときだけ自動で開き、記録を確認する導線を残す。 */

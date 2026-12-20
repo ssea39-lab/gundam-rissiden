@@ -1400,6 +1400,7 @@ test('UI改善第7弾の配線がある（通知帯・勲章ケース）（UI改
   assert.ok(src.includes('applyPromotionNotice(before)'), '日常行動・出撃・後方勤務で昇進通知を判定する');
   assert.ok(src.includes('applyPromotionNotice(beforeFinish)'), '戦術SLG決着で昇進通知を判定する');
   assert.ok(src.includes('r.unitReceived'), '月進行で新型機受領通知を受け取る');
+  assert.ok(src.includes("const r=chooseCareer(state,b.dataset.career); if(r.ok) applyPromotionNotice(before);"), '進路選択でも通知帯を更新する（昇進通知が残存しない）');
   assert.ok(src.includes('unit-received'), '受領直後の機体カードを強調する');
   // 勲章ケース: ステータスへの常時表示と人生記録での表示
   assert.ok(src.includes('medalCaseHtml()') && src.includes('medal-case'), '勲章ケースを表示する');
