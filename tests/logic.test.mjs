@@ -1410,4 +1410,135 @@ test('UI改善第7弾の配線がある（通知帯・勲章ケース）（UI改
   }
 });
 
+/* ===== Phase 1-B 項目1B-1: 境界値テスト（Issue #6 指定分＋関連境界） ===== */
+
+test('境界値: unitFor 連邦の機体境界（月 4/5、8/9、12/13）', () => {
+  assert.equal(G.unitFor('fed', 4, 0, 0).name, '61式戦車（訓練仕様）');
+  assert.equal(G.unitFor('fed', 5, 0, 0).name, '戦闘機・支援車両混成');
+  assert.equal(G.unitFor('fed', 8, 0, 0).name, '戦闘機・支援車両混成');
+  assert.equal(G.unitFor('fed', 9, 0, 0).name, '量産型モビルスーツ（連邦）');
+  assert.equal(G.unitFor('fed', 12, 0, 0).name, '量産型モビルスーツ（連邦）');
+  assert.notEqual(G.unitFor('fed', 13, 0, 0).name, '量産型モビルスーツ（連邦）');
+});
+
+test('境界値: unitFor 連邦終盤機の受領境界（月13で階級 3/4、出撃 9/10）', () => {
+  // どちらも満たさない場合は量産型（改）、どちらか一方でも満たせば試作型
+  assert.equal(G.unitFor('fed', 13, 3, 9).name, '量産型モビルスーツ（改）');
+  assert.equal(G.unitFor('fed', 13, 4, 0).name, '試作型モビルスーツ', '少尉（rankIdx 4）以上で試作型');
+  assert.equal(G.unitFor('fed', 13, 0, 10).name, '試作型モビルスーツ', '出撃10回以上でも試作型（救済ルート）');
+  assert.equal(G.unitFor('fed', 15, 3, 9).name, '量産型モビルスーツ（改）', '最終月でも同じ境界');
+});
+
+test('境界値: unitFor ジオンの機体境界（月 5/6、11/12）', () => {
+  assert.equal(G.unitFor('zeon', 5, 0, 0).name, '量産型モビルスーツ');
+  assert.equal(G.unitFor('zeon', 6, 0, 0).name, '改良型モビルスーツ');
+  assert.equal(G.unitFor('zeon', 11, 0, 0).name, '改良型モビルスーツ');
+  assert.equal(G.unitFor('zeon', 12, 0, 0).name, '高機動モビルスーツ');
+});
+
+test('境界値: chooseCareer の月境界（9月目は拒否、10月目から選択可）', () => {
+  const s = G.createState({ seed:31 });
+  s.monthIdx = 9;
+  const ng = G.chooseCareer(s, 'special');
+  assert.equal(ng.ok, false, 'monthIdx 9 では進路を選べない');
+  assert.equal(s.flags.careerPath, undefined, '拒否時は進路が記録されない');
+  s.monthIdx = 10;
+  const ok = G.chooseCareer(s, 'special');
+  assert.equal(ok.ok, true, 'monthIdx 10 から進路を選べる');
+  assert.equal(s.flags.careerPath, 'special');
+  const info = G.careerInfo(s);
+  assert.equal(info.available, true);
+});
+
+test('境界値: careerGate の適性ライン境界（適性 9/10）', () => {
+  const s = G.createState({ seed:32 });
+  // 推薦（信頼50以上）と組織の好感（40以上）の別ルートを切り、適性だけの境界を見る
+  assert.ok(s.people.every(p => p.trust < 50)); assert.ok(s.favor < 40);
+  s.career.captain = G.CAREER_APTITUDE_LINE - 1;
+  const g9 = G.careerGate(s, 'captain');
+  assert.equal(g9.mode, 'apprentice'); assert.equal(g9.via, 'none');
+  s.career.captain = G.CAREER_APTITUDE_LINE;
+  const g10 = G.careerGate(s, 'captain');
+  assert.equal(g10.mode, 'full'); assert.equal(g10.via, 'aptitude');
+});
+
+test('境界値: 改変度のエンディング分岐（9/10、24/25）', () => {
+  const mk = h => { const s = G.createState({ seed:33 }); s.history = h; return s; };
+  assert.ok(G.determineEnding(mk(9)).startsWith('無名の兵士'), '改変度9は無名の兵士');
+  assert.ok(G.determineEnding(mk(10)).startsWith('歴史の証人'), '改変度10から歴史の証人');
+  assert.ok(G.determineEnding(mk(24)).startsWith('歴史の証人'), '改変度24までは歴史の証人');
+  assert.ok(G.determineEnding(mk(25)).startsWith('歴史を変えた者'), '改変度25から歴史を変えた者');
+});
+
+test('境界値: 改変度ゲートの出撃境界（7/8、奇数の切り捨て）', () => {
+  const op8 = G.MAJOR_OPS[3];  // history 8
+  const op5 = G.MAJOR_OPS[7];  // history 5（奇数）
+  const op12 = G.MAJOR_OPS[15]; // history 12
+  assert.equal(G.majorOpHistoryGain(op8, G.HISTORY_GATE_SORTIES - 1), 4, '出撃7回時点の勝利は半減');
+  assert.equal(G.majorOpHistoryGain(op8, G.HISTORY_GATE_SORTIES), 8, '出撃8回時点の勝利は全量');
+  assert.equal(G.majorOpHistoryGain(op5, 1), 2, '奇数 5 の半減は切り捨てで 2');
+  assert.equal(G.majorOpHistoryGain(op5, 8), 5);
+  assert.equal(G.majorOpHistoryGain(op12, 7), 6);
+  assert.equal(G.majorOpHistoryGain(null, 8), 0, '大作戦でない月は加算なし');
+});
+
+test('境界値: advanceMonth は出撃前に進めず、最終月（15）で止まる', () => {
+  const s = G.createState({ seed:34 });
+  const ng = G.advanceMonth(s);
+  assert.equal(ng.ok, false, '任務未完了では月を進められない');
+  assert.equal(s.monthIdx, 0, '拒否時は月が進まない');
+  s.monthIdx = 14; s.missionDone = true;
+  const mid = G.advanceMonth(s);
+  assert.equal(mid.ok, true); assert.equal(s.monthIdx, 15); assert.ok(!mid.ended, '15月目に到達しただけでは終戦しない');
+  s.missionDone = true;
+  const fin = G.advanceMonth(s);
+  assert.equal(fin.ok, true); assert.equal(fin.ended, true, '最終月の任務完了で終戦');
+  assert.equal(s.monthIdx, G.FINAL_MONTH, 'monthIdx は 15 を超えない');
+  assert.equal(s.phase, 'ended');
+});
+
+test('境界値: 昇進の功績境界（189/190）と階級上限', () => {
+  const s = G.createState({ seed:35 });
+  s.merit = 189; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 6, '功績189は大尉（少佐ライン 190 の手前）');
+  s.merit = 190; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 7, '功績190で少佐');
+  assert.ok(s.medals.includes('功績章') && s.medals.includes('殊勲章'), '途中の勲章も授与される');
+  const t = G.createState({ seed:36 });
+  t.merit = 100000; G.checkPromotion(t);
+  assert.equal(t.rankIdx, G.RANK_MERIT.length - 1, '功績が大きくても階級は上限で止まる');
+});
+
+test('境界値: 専用カラー塗装の解放境界（功績 24/25）', () => {
+  const s = G.createState({ seed:37 });
+  s.merit = 24; assert.equal(G.paintUnlocked(s), false);
+  s.merit = 25; assert.equal(G.paintUnlocked(s), true);
+});
+
+/* ===== Phase 1-B 項目1B-3: 「勉強」の適性は進路選択に紐づく ===== */
+
+test('勉強の適性: 未選択時は艦長、進路選択後は選んだ進路に付く（1B-3）', () => {
+  const s = G.createState({ seed:41 });
+  G.dailyAction(s, 'study');
+  assert.equal(s.career.captain, 1, '未選択時の勉強は艦長適性+1（従来どおり）');
+  assert.equal(s.career.special, 0);
+  const t = G.createState({ seed:42 });
+  t.monthIdx = 10;
+  assert.equal(G.chooseCareer(t, 'special').ok, true);
+  G.dailyAction(t, 'study');
+  assert.equal(t.career.special, 1, '特殊部隊を選んだ後の勉強は特殊部隊適性+1');
+  assert.equal(t.career.captain, 0, '選んだ進路以外の適性は伸びない');
+  const u = G.createState({ seed:43 });
+  u.monthIdx = 10;
+  assert.equal(G.chooseCareer(u, 'politician').ok, true);
+  G.dailyAction(u, 'study');
+  assert.equal(u.career.politician, 1, '政治家を選んだ後の勉強は政治家適性+1');
+  assert.equal(u.career.captain, 0);
+  // 能力値の伸び（知略・指揮）は従来どおり
+  const v = G.createState({ seed:44 });
+  const witBefore = v.stats.wit;
+  G.dailyAction(v, 'study');
+  assert.ok(v.stats.wit > witBefore, '勉強で知略は上がる');
+});
+
 console.log('All', passed, 'tests passed');
