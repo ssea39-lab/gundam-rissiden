@@ -199,7 +199,7 @@ return '恋人イベント：3つすべて経験した';
    UI では未解放の専用行動は表示しない。 */
 const DAILY_ACTIONS = [
 { id:'training', name:'訓練', desc:'操縦+2〜4・射撃/格闘+1〜3、疲労+12'},
-{ id:'study', name:'勉強', desc:'知略+2〜4・指揮+1〜3、艦長適性+1'},
+{ id:'study', name:'勉強', desc:'知略+2〜4・指揮+1〜3、進路適性+1（未選択のうちは艦長適性、進路を選んだ後は選んだ進路の適性）'},
 { id:'social', name:'交流', desc:'相手の信頼+3〜6・好感+1〜4、魅力+1（相手を選ぶ）。好感40以上で恋人成立。信頼50以上は進路の推薦、60以上は交流当番の成果に効く'},
 { id:'romance', name:'恋愛', desc:'相手の好感+4〜8・信頼+2、士気+8（相手を選ぶ）。好感40以上で恋人成立、恋人とは段階イベントが起きる'},
 { id:'maintenance', name:'整備', desc:'機体状態を回復（整備が高いほど大きく回復し、補給でも変動。補給は消費しない）、整備+1〜3'},
@@ -263,7 +263,11 @@ break;
 case 'study': {
 state.stats.wit = clamp(state.stats.wit + randInt(state, 2, 4), 0, 100);
 state.stats.command = clamp(state.stats.command + randInt(state, 1, 3), 0, 100);
-state.career.captain += 1;
+/* 適性の付き先は進路選択に紐づける（Phase 1-B 項目1B-3、Issue #6）: 旧仕様では進路を選んだ後も
+   勉強のたびに艦長適性だけが伸び続け、特殊部隊・政治家を選んだ人でも適性の配分が艦長へ
+   偏っていた。進路選択後は選んだ進路の適性+1にし、未選択のうちは従来どおり艦長適性+1
+   （勉強の内容が戦術・指揮の学習であるため）。能力値の伸び（知略・指揮）は変えない。 */
+state.career[state.flags.careerPath || 'captain'] += 1;
 message = '戦術を学び、判断力が磨かれた。';
 break;
 }
@@ -955,13 +959,13 @@ function careerInfo(state) {
 const defs = [
 { id:'special', name:'特殊部隊', assignment:'特殊部隊', ending:'特殊部隊のエース', statKey:'pilot',
   unlock:'専用行動「偵察任務」（功績+2・知略+1。見習いは功績+1）',
-  polish:'進路磨き（特殊部隊）1回で適性+2・操縦+2'},
+  polish:'進路磨き（特殊部隊）1回で適性+2・操縦+2。「勉強」でも適性+1（特殊部隊を選んだ後）'},
 { id:'captain', name:'艦長', assignment:'艦長候補', ending:'艦長への道', statKey:'command',
   unlock:'専用行動「部下指導」（仲間全員の信頼+3・指揮+1。見習いは信頼+1）',
-  polish:'進路磨き（艦長）1回で適性+2・指揮+2。「勉強」でも艦長適性+1。後方勤務「艦務勤務」でも+1'},
+  polish:'進路磨き（艦長）1回で適性+2・指揮+2。「勉強」でも適性+1（未選択のうちか、艦長を選んだ後）。後方勤務「艦務勤務」でも+1'},
 { id:'politician', name:'政治家', assignment:'政治工作班', ending:'政界への一歩', statKey:'politics',
   unlock:'専用行動「裏工作」（影響力+3・勢力好感+2・政治+1。見習いは小幅）',
-  polish:'進路磨き（政治家）1回で適性+2・政治+2。「派閥工作」でも政治家適性+1（ジオンは補給-2）。後方勤務「政策補佐」でも+1'}
+  polish:'進路磨き（政治家）1回で適性+2・政治+2。「派閥工作」でも政治家適性+1（ジオンは補給-2）。後方勤務「政策補佐」でも+1。「勉強」でも適性+1（政治家を選んだ後）'}
 ];
 return {
 available: state.monthIdx >= 10,
