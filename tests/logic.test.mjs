@@ -1497,16 +1497,28 @@ test('境界値: advanceMonth は出撃前に進めず、最終月（15）で止
   assert.equal(s.phase, 'ended');
 });
 
-test('境界値: 昇進の功績境界（189/190）と階級上限', () => {
+/* 1B-2（2026-12-28）で昇進ラインが 大尉140→150・少佐190→220 へ変わったため、境界を新しいラインへ追随。
+   中尉までのライン（100）は不変。 */
+test('境界値: 昇進の功績境界（149/150、219/220）と階級上限', () => {
   const s = G.createState({ seed:35 });
-  s.merit = 189; G.checkPromotion(s);
-  assert.equal(s.rankIdx, 6, '功績189は大尉（少佐ライン 190 の手前）');
-  s.merit = 190; G.checkPromotion(s);
-  assert.equal(s.rankIdx, 7, '功績190で少佐');
+  s.merit = 149; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 5, '功績149は中尉（大尉ライン 150 の手前）');
+  s.merit = 150; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 6, '功績150で大尉');
+  s.merit = 219; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 6, '功績219は大尉（少佐ライン 220 の手前）');
+  s.merit = 220; G.checkPromotion(s);
+  assert.equal(s.rankIdx, 7, '功績220で少佐');
   assert.ok(s.medals.includes('功績章') && s.medals.includes('殊勲章'), '途中の勲章も授与される');
   const t = G.createState({ seed:36 });
   t.merit = 100000; G.checkPromotion(t);
   assert.equal(t.rankIdx, G.RANK_MERIT.length - 1, '功績が大きくても階級は上限で止まる');
+});
+
+test('初期補給の陣営差（1B-4: 連邦70・ジオン55）', () => {
+  // 1B-4（2026-12-28）で連邦の初期補給を 80→70 に変更。ジオンは従来どおり55。
+  assert.equal(G.createState({ faction:'fed', seed:51 }).supply, 70);
+  assert.equal(G.createState({ faction:'zeon', seed:52 }).supply, 55);
 });
 
 test('境界値: 専用カラー塗装の解放境界（功績 24/25）', () => {
